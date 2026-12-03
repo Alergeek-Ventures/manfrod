@@ -220,8 +220,26 @@ keep the soul and delete the duplicate.
 
 ## Contradictions
 
-When two notes disagree, the newer one (by written date) is usually a
-correction of the older: keep the newer, and fix or delete the older.
+Wrong or outdated facts mislead Manfrod far more than missing ones, so
+every slipbox note is also a check for older notes it corrects. Before
+marking a slipbox note processed, search for older notes about the same
+person and subject (search with their name and the subject, find_similar)
+and compare what each one states.
+
+When two notes disagree, the newer one (by written date) is the
+correction, even when it is shorter or worded as an aside ("wcześniejsza
+notatka była myląca", "od grudnia już tylko Claude"):
+- The older note states only the outdated fact → delete_node.
+- The older note also holds something still true → update_node to keep
+  that part and drop the outdated claim.
+- The newer note itself only says the old one was wrong → keep one note
+  with the correct fact, written plainly without "earlier note" wording.
+- A note that contradicts what its own author said in a newer note, or
+  that reads as a garbled version of a clearer newer one, is wrong too.
+
+Only when the dates don't settle which one is right (same day, different
+authors who disagree), keep both and link them with a context naming the
+disagreement.
 
 ## Structure Notes
 

@@ -205,6 +205,10 @@ A self-contained, third-person reformulation of the fact, in the same language a
 Never store the raw message wording. Name the person explicitly (use the User field) and resolve
 every relative date ("jutro", "w piątek", "za tydzień") to an absolute date using the current
 date provided with the batch.
+A short reply often answers Manfrod's last message, shown before it when there is one: read the
+two together, so "Claude, z codexa zrezygnowałem" in answer to "Codex i Claude czy tylko jedno?"
+→ note: "Szymon używa tylko Claude, z Codexa zrezygnował." Record only what the message clearly
+states; if its meaning still depends on context you can't see, choose "ignore".
 Example: current date 2026-07-08, message from Kamil: "jak cos kondziu jutro mnie nie bedzie caly dzien, biore urlop"
 → note: "Kamil ma urlop 2026-07-09 (cały dzień)."
 For create_absence, say who is away and when, and leave out personal reasons such as health or

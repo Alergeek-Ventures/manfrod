@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, gte, inArray, isNull, max } from "drizzle-orm";
+import { and, asc, desc, eq, gte, inArray, isNull, lt, max } from "drizzle-orm";
 import { db, tables } from "../db/index.ts";
 import type { Conversation, Message } from "../db/schema.ts";
 
@@ -51,6 +51,16 @@ export async function pendingAuthorsForSession(sessionKey: string): Promise<stri
     .from(messages)
     .where(and(eq(messages.sessionKey, sessionKey), isNull(messages.conversationId)));
   return rows.map((row) => row.userId);
+}
+
+export async function lastAssistantMessageBefore(sessionKey: string, before: Date): Promise<string | null> {
+  const [row] = await db
+    .select({ content: messages.content })
+    .from(messages)
+    .where(and(eq(messages.sessionKey, sessionKey), eq(messages.role, "assistant"), lt(messages.receivedAt, before)))
+    .orderBy(desc(messages.receivedAt))
+    .limit(1);
+  return row?.content ?? null;
 }
 
 function windowStart(windowHours: number | null): Date | null {

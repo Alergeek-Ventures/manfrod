@@ -64,6 +64,7 @@ export async function flush(channelId: string, threadTs: string | null): Promise
       rows.map((row) => row.message as BufferedMessage),
       channelId,
       channelName,
+      threadTs,
     );
   } catch (error) {
     await release(ids);
