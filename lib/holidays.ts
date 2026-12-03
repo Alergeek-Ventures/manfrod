@@ -194,7 +194,7 @@ export async function runHolidayCheck(today = localToday()): Promise<{ periods: 
         await setFact(key, "planned", ["internal"], person.id);
         continue;
       }
-      const sent = await deliverProactive(person.id, prompt(period, action), "holiday_check");
+      const sent = await deliverProactive(person.id, prompt(period, action), { kind: "holiday_check" });
       if (!sent.ok) {
         log.warn(`HolidayCheck: could not ask ${person.id} about ${period.start}: ${sent.error}`);
         continue;

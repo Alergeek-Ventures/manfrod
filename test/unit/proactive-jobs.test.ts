@@ -1,0 +1,69 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const mocks = vi.hoisted(() => ({
+  deliverProactive: vi.fn(async (..._args: unknown[]) => ({ ok: true }) as { ok: true } | { ok: false; error: string }),
+  continueProactive: vi.fn(async (..._args: unknown[]) => ({ ok: true }) as { ok: true } | { ok: false; error: string }),
+  getRecurringReminder: vi.fn(async (userId: string, id: string) => ({
+    id,
+    userId,
+    name: "ai_subscription_usage_report",
+    instructions: "DM people whose limit resets soon, otherwise no-reply.",
+    enabled: true,
+  })),
+}));
+
+vi.mock("../../lib/proactive.ts", () => ({ deliverProactive: mocks.deliverProactive, continueProactive: mocks.continueProactive }));
+vi.mock("../../lib/memory/reminders.ts", () => ({ getRecurringReminder: mocks.getRecurringReminder }));
+vi.mock("../../lib/routines.ts", () => ({
+  get: (name: string) => ({ name, description: "Evening check", body: "Check the session", channel: null }),
+}));
+vi.mock("../../lib/accounts.ts", () => ({ getUser: vi.fn(), systemUserId: vi.fn() }));
+vi.mock("../../lib/firmowid.ts", () => ({}));
+vi.mock("../../lib/kalafiornia.ts", () => ({}));
+vi.mock("../../lib/mcp/index.ts", () => ({}));
+vi.mock("../../lib/tasks/run.ts", () => ({ runTaskCheck: vi.fn() }));
+vi.mock("../../lib/inngest/runtime.ts", () => ({ agentRuntime: vi.fn() }));
+
+const { executeJob, runSkill, JobError } = await import("../../lib/jobs/execute.ts");
+
+const job = (kind: string, args: Record<string, string>) => ({ id: "j1", kind, args }) as never;
+
+beforeEach(() => vi.clearAllMocks());
+
+describe("jobs Manfrod runs on its own", () => {
+  it("runs every firing of a recurring reminder under the reminder's key", async () => {
+    await executeJob(job("trigger", { recurring_reminder_id: "bb0d57cb", user_id: "franek" }));
+    await executeJob(job("trigger", { recurring_reminder_id: "bb0d57cb", user_id: "franek" }));
+    expect(mocks.deliverProactive).toHaveBeenCalledTimes(2);
+    for (const [userId, prompt, options] of mocks.deliverProactive.mock.calls) {
+      expect(userId).toBe("franek");
+      expect(prompt).toContain("[Recurring Reminder: ai_subscription_usage_report]");
+      expect(options).toEqual({ kind: "trigger", key: "recurring:bb0d57cb" });
+    }
+  });
+
+  it("keeps a follow-up in its DM thread under the trigger's key", async () => {
+    await executeJob(job("trigger", { trigger_id: "t1", user_id: "franek", prompt: "check", dm_channel_id: "D1", dm_thread_ts: "5.1" }));
+    expect(mocks.continueProactive).toHaveBeenCalledWith(
+      "franek",
+      "check",
+      { channelId: "D1", threadTs: "5.1" },
+      { kind: "trigger", key: "trigger:t1" },
+    );
+  });
+
+  it("runs a person's routine lazily under the routine's key", async () => {
+    await runSkill("firmowid-session-check", "franek", "Sesja trwa od 9:00");
+    expect(mocks.deliverProactive).toHaveBeenCalledWith("franek", "Check the session", {
+      kind: "skill_user",
+      key: "skill:firmowid-session-check",
+      titleSource: "Sesja trwa od 9:00",
+      attributes: { skillName: "firmowid-session-check" },
+    });
+  });
+
+  it("fails the job when the person has no DM", async () => {
+    mocks.deliverProactive.mockResolvedValueOnce({ ok: false, error: "no_dm_channel" });
+    await expect(runSkill("firmowid-session-check", "franek")).rejects.toBeInstanceOf(JobError);
+  });
+});

@@ -1,10 +1,9 @@
 import { randomBytes } from "node:crypto";
 import { defineHook } from "eve/hooks";
+import { persistAssistantMessage } from "../../lib/agent/assistant-message.ts";
 import { clearActiveAuthor, endTurn, setActiveAuthor, startTurn, turnFor } from "../../lib/agent/turns.ts";
 import { broadcast, emit } from "../../lib/events/index.ts";
-import { EVENTS, sendEvent } from "../../lib/inngest/client.ts";
 import { cost } from "../../lib/pricing.ts";
-import { createMessage } from "../../lib/memory/messages.ts";
 import { logger } from "../../lib/log.ts";
 import { toolCtx, type ToolCtx } from "../../lib/agent/context.ts";
 import { isRehearsal } from "../../lib/rehearsal/guard.ts";
@@ -145,23 +144,7 @@ export default defineHook({
         return;
       }
       const content = text.trim() === "" ? "👍" : text;
-      if (tool.sessionKey && tool.userId) {
-        try {
-          await createMessage(tool.userId, {
-            role: "assistant",
-            content,
-            sessionKey: tool.sessionKey,
-            receivedAt: new Date(Math.floor(Date.now() / 1000) * 1000),
-          });
-        } catch (error) {
-          log.error(`Agent.Server failed to persist assistant message for user ${tool.userId}: ${(error as Error).message}`);
-        }
-        await sendEvent(EVENTS.sessionActivity, {
-          sessionKey: tool.sessionKey,
-          writeAccess: tool.writeAccess,
-          slackChannelId: tool.msgCtx.channel,
-        });
-      }
+      if (tool.sessionKey) await persistAssistantMessage(tool, tool.sessionKey, content);
       await broadcast("responding", { ...eventCtx(tool), meta: { content } });
       log.info(`Agent.Server broadcast response for user ${tool.userId} (${tool.kind})`);
     },

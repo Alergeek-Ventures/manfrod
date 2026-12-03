@@ -6,7 +6,7 @@ import { listOfficeAccessLog } from "../kalafiornia.ts";
 import { logger } from "../log.ts";
 import { builtinProviders, ensureValidToken, getConnection } from "../mcp/index.ts";
 import { getRecurringReminder } from "../memory/reminders.ts";
-import { continueProactive, deliverProactive, proactiveTitle, startThread, userAuth } from "../proactive.ts";
+import { continueProactive, deliverProactive } from "../proactive.ts";
 import { get as getRoutine } from "../routines.ts";
 import { runTaskCheck } from "../tasks/run.ts";
 import { formatLocal } from "../time.ts";
@@ -38,10 +38,12 @@ async function sendProactiveOrThrow(
   userId: string,
   prompt: string,
   triggerId: string,
+  key: string,
   thread: { channelId: string; threadTs: string } | null = null,
 ) {
   const log = logger("TriggerWorker");
-  const result = thread ? await continueProactive(userId, prompt, "trigger", thread) : await deliverProactive(userId, prompt, "trigger");
+  const options = { kind: "trigger", key };
+  const result = thread ? await continueProactive(userId, prompt, thread, options) : await deliverProactive(userId, prompt, options);
   if (!result.ok) {
     log.error(`TriggerWorker: failed to send trigger '${triggerId}' for user ${userId}: ${result.error}`);
     throw new JobError(result.error);
@@ -63,13 +65,13 @@ async function runRecurringReminder(args: Record<string, string>) {
     return;
   }
   const prompt = `[Recurring Reminder: ${reminder.name}]\n\n${reminder.instructions}`.trim();
-  await sendProactiveOrThrow(userId, prompt, `recurring:${reminder.name}`);
+  await sendProactiveOrThrow(userId, prompt, `recurring:${reminder.name}`, `recurring:${reminder.id}`);
 }
 
 async function runOneTimeTrigger(args: Record<string, string>) {
   logger("TriggerWorker").info(`TriggerWorker: executing one-time trigger '${args.trigger_id}' for user ${args.user_id}`);
   const thread = args.dm_channel_id && args.dm_thread_ts ? { channelId: args.dm_channel_id, threadTs: args.dm_thread_ts } : null;
-  await sendProactiveOrThrow(args.user_id, args.prompt, args.trigger_id, thread);
+  await sendProactiveOrThrow(args.user_id, args.prompt, args.trigger_id, `trigger:${args.trigger_id}`, thread);
 }
 
 async function skillRunnerAuth(): Promise<HandoffAuth> {
@@ -102,26 +104,16 @@ export async function runSkill(skillName: string, userId: string | null, titleSo
     return;
   }
 
-  const user = await getUser(userId);
-  if (!user?.slackDmChannelId) {
-    log.error(`SkillRunner: cannot run '${skillName}': no_dm_channel ${userId}`);
-    throw new JobError("no_dm_channel");
+  const result = await deliverProactive(userId, skill.body, {
+    kind: "skill_user",
+    key: `skill:${skillName}`,
+    titleSource: titleSource ?? `${skill.description}\n\n${skill.body}`,
+    attributes: { skillName },
+  });
+  if (!result.ok) {
+    log.error(`SkillRunner: cannot run '${skillName}': ${result.error} ${userId}`);
+    throw new JobError(result.error);
   }
-  const thread = await startThread(user.slackDmChannelId, await proactiveTitle(titleSource ?? `${skill.description}\n\n${skill.body}`));
-  if (!thread.ok) {
-    log.error(`SkillRunner: failed to start DM thread in ${user.slackDmChannelId}: ${thread.error}`);
-    throw new JobError(thread.error);
-  }
-  await agentRuntime().sendToSlack(
-    { channelId: user.slackDmChannelId, threadTs: thread.threadTs },
-    skill.body,
-    userAuth(userId, user.slackId, {
-      kind: "skill_user",
-      skillName,
-      channelId: user.slackDmChannelId,
-      threadTs: thread.threadTs,
-    }),
-  );
   log.info(`SkillRunner: '${skillName}' started for ${userId}`);
 }
 

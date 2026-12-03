@@ -267,4 +267,11 @@ describe("cardRefusal", () => {
     expect(cardRefusal("slack")).toBeNull();
     expect(cardRefusal("skill_user")).toBeNull();
   });
+
+  it("keeps cards out of a DM run that has no thread yet, so they can't open one past the budget", () => {
+    expect(cardRefusal("trigger", { channel: "D1", threadTs: null })).toContain("final reply");
+    expect(cardRefusal("trigger", { channel: "D1", threadTs: "1.1" })).toBeNull();
+    expect(cardRefusal("skill_channel", { channel: "C1", threadTs: null })).toBeNull();
+    expect(cardRefusal("slack", { channel: "D1", threadTs: null })).toBeNull();
+  });
 });

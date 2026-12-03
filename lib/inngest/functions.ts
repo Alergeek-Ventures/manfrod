@@ -22,6 +22,7 @@ import { detectLive, runPull, sweepAutoMerge } from "../self-modify-merge/index.
 import { MAX_ATTEMPTS } from "../self-modify-merge/store.ts";
 import { cleanUpClosedPulls } from "../self-modify-pulls.ts";
 import { deliverProactive } from "../proactive.ts";
+import { pruneProactivePosts } from "../proactive-limits.ts";
 import { runCycle as selfReviewCycle, runMorning as selfReviewMorning } from "../self-review/index.ts";
 import { CYCLE_CRONS as SELF_REVIEW_CRONS } from "../self-review/rules.ts";
 import { scheduleCronSkills, scheduleFirmowidEvening, scheduleFirmowidMorning, scheduleReminders } from "../schedulers.ts";
@@ -278,6 +279,7 @@ const cleanup = cronFunction("events-cleanup", "40 * * * *", async () => {
   await sweep();
   await pruneJobs(7);
   await deleteSandboxFilesOlderThan(30);
+  await pruneProactivePosts();
 });
 
 const allFunctions = [

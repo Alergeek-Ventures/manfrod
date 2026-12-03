@@ -56,6 +56,7 @@ Manfrod is a Slack AI agent with a memory graph, written in TypeScript on eve (a
 - All background work runs as Inngest functions in `lib/inngest/functions.ts`; crons are evaluated in `Europe/Warsaw`
 - User-visible scheduled work (reminders, follow-ups, skill triggers) goes through `lib/jobs/index.ts` so it stays listable and cancellable
 - Messages Manfrod sends on its own (`lib/nudges/`) gather data in code, let `decide()` in `lib/nudges/compose.ts` choose whether to send and draft it (its instructions are the `proactive-style` routine plus the nudge's routine), and respect the per-person `nudge_preferences` (`set-proactive-preferences`) and per-channel `channel_nudges` (`set-channel-summaries`)
+- Every run Manfrod starts in someone's DM (reminders, triggers, routines, nudges, welcome) goes through `deliverProactive`/`continueProactive` in `lib/proactive.ts`: the run starts without a thread, shows no progress, and `lib/slack/renderer.ts` opens the titled DM thread only when the run posts a real final reply, so a run ending in `no-reply` leaves nothing behind. Runs with a key (`recurring:<id>`, `skill:<name>`, `trigger:<id>`) continue in that job's thread while it had a post in the last week. Every such reply must pass `claimProactivePost` (`lib/proactive-limits.ts`: per-recipient daily cap and one post per job per gap); replies to people are never counted
 
 ## Tests
 

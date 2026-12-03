@@ -331,8 +331,9 @@ describe("deliverWelcome", () => {
     expect(brief.context).toContain("czy ktoś jest dziś w biurze?");
     expect(mocks.slack.openDm).toHaveBeenCalledWith(ODUL);
     expect(mocks.accounts.findOrCreateBySlackId).toHaveBeenCalledWith(ODUL, "DNEW", "Odul", "odul@example.com");
-    const [userId, prompt, kind, title, titleInOwnLanguage] = mocks.deliverProactive.mock.calls[0] as unknown[];
-    expect([userId, kind, title, titleInOwnLanguage]).toEqual(["user-new", "nudge_welcome", "hej, jestem Manfrod", true]);
+    const [userId, prompt, options] = mocks.deliverProactive.mock.calls[0] as unknown[];
+    expect(userId).toBe("user-new");
+    expect(options).toEqual({ kind: "nudge_welcome", titleSource: "hej, jestem Manfrod", titleInOwnLanguage: true });
     expect(prompt).toContain("hej, jestem Manfrod");
     expect(prompt).toContain("Keep its language exactly as it is");
     expect(mocks.rows.get(ODUL)).toEqual({ status: "sent" });

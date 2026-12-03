@@ -136,7 +136,11 @@ async function welcome(data: WelcomeRequestedData, now: Date): Promise<string> {
     return "declined";
   }
   const prompt = `${routineText("welcome", "Send", { message: decision.message })}\n\n${routineText("welcome", "When they reply")}`;
-  const sent = await deliverProactive(person.id, prompt, WELCOME_KIND, decision.message, true);
+  const sent = await deliverProactive(person.id, prompt, {
+    kind: WELCOME_KIND,
+    titleSource: decision.message,
+    titleInOwnLanguage: true,
+  });
   if (!sent.ok) {
     await releaseWelcome(data.slackId);
     return sent.error;

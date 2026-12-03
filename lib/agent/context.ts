@@ -62,6 +62,33 @@ export function toolCtxFromAuth(auth: AuthLike | null): ToolCtx {
   };
 }
 
+export const PROACTIVE_ATTRIBUTES = {
+  flag: "proactive",
+  key: "proactiveKey",
+  titleSource: "proactiveTitleSource",
+  titleInOwnLanguage: "proactiveTitleOwnLanguage",
+} as const;
+
+export interface ProactiveRun {
+  key: string | null;
+  titleSource: string | null;
+  titleInOwnLanguage: boolean;
+}
+
+export function proactiveRunFromAuth(auth: AuthLike | null): ProactiveRun | null {
+  const attributes: Attributes = auth?.attributes ?? {};
+  if (str(attributes, PROACTIVE_ATTRIBUTES.flag) === null) return null;
+  return {
+    key: str(attributes, PROACTIVE_ATTRIBUTES.key),
+    titleSource: str(attributes, PROACTIVE_ATTRIBUTES.titleSource),
+    titleInOwnLanguage: str(attributes, PROACTIVE_ATTRIBUTES.titleInOwnLanguage) !== null,
+  };
+}
+
+export function proactiveRun(ctx: SessionLike): ProactiveRun | null {
+  return proactiveRunFromAuth(ctx.session.auth.current ?? ctx.session.auth.initiator);
+}
+
 export const isBackgroundKind = (kind: string) => ["skill_channel", "skill_user", "self_review"].includes(kind);
 
 export const TASK_KIND = "task";
