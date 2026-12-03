@@ -35,7 +35,10 @@ new message. Choose exactly one:
   - a reply under Manfrod's own post that starts the thread (a reminder,
     summary or question it posted) that asks or tells it something, e.g.
     "przestaw to na Done" under its reminder about tasks in Merged
-  Talking about Manfrod is not addressing it. A message that @mentions
+  Talking about Manfrod is not addressing it. Praise, jokes or memes about
+  Manfrod that people share among themselves ("manfrod w formie", "ma
+  poczucie humoru chłopak", a funny screenshot of it) get at most a
+  reaction: choose "react:<emoji>", never a text reply. A message that @mentions
   someone else (written as "<@ID> (Name)") and does not speak to Manfrod
   is for that person, and so are the messages right after it from the same
   author, e.g. "<@U1> (Kamil) a co z Manfrodem u klientów" followed by
@@ -47,8 +50,8 @@ new message. Choose exactly one:
 - "react_and_respond:<emoji>" - add an emoji reaction AND reply with a
   full text message. Use this when the message both calls for a real
   reply and clearly deserves an emoji on top — most notably when someone
-  says something nice, complimentary, or appreciative about the
-  assistant itself: react with a warm emoji like "heart" or
+  says something nice, complimentary, or appreciative directly to the
+  assistant: react with a warm emoji like "heart" or
   "smiling_face_with_3_hearts" and also reply.
 - "ignore" - do nothing. The right choice for ordinary back-and-forth
   between people that isn't directed at the assistant and
@@ -104,11 +107,11 @@ export function parseDecision(response: unknown): GateDecision {
 
 const ACTION_CRITERIA = {
   respond:
-    "Reply with a full text message: the message is directed at the assistant (addressed as Manfrod even without an @mention, corrects or adds to what Manfrod just said, complains Manfrod did not answer, is a follow-up only Manfrod can answer, or replies to Manfrod's own thread-starting post with a request), asks it something it can answer, or asks it to stop replying in or leave this thread. Not when it @mentions someone else and only talks about Manfrod.",
+    "Reply with a full text message: the message is directed at the assistant (addressed as Manfrod even without an @mention, corrects or adds to what Manfrod just said, complains Manfrod did not answer, is a follow-up only Manfrod can answer, or replies to Manfrod's own thread-starting post with a request), asks it something it can answer, or asks it to stop replying in or leave this thread. Not when it @mentions someone else and only talks about Manfrod, and not for praise, jokes or memes about Manfrod that people share among themselves.",
   react:
-    "Add only an emoji reaction, no text: a lightweight nod fits better than a reply or silence, e.g. the message is funny, impressive, a clear success or completion, or otherwise worth a small acknowledgement.",
+    "Add only an emoji reaction, no text: a lightweight nod fits better than a reply or silence, e.g. the message is funny, impressive, a clear success or completion, praise or a joke about Manfrod among people, or otherwise worth a small acknowledgement.",
   react_and_respond:
-    "Add an emoji reaction and also reply in full: the message calls for a real reply and clearly deserves an emoji on top, most notably someone saying something nice, complimentary or appreciative about the assistant itself.",
+    "Add an emoji reaction and also reply in full: the message calls for a real reply and clearly deserves an emoji on top, most notably someone saying something nice, complimentary or appreciative directly to the assistant. Not for praise or jokes about Manfrod in the third person, which get only a reaction.",
   ignore:
     "Do nothing: ordinary back-and-forth between people that is not directed at the assistant and calls for no acknowledgement, including a question that @mentions someone else, even one about Manfrod. Never when in doubt whether the message is meant for the assistant.",
 };
