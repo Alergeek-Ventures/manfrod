@@ -20,3 +20,15 @@ CREATE TABLE IF NOT EXISTS proactive_posts (
 
 CREATE INDEX IF NOT EXISTS proactive_posts_channel_idx ON proactive_posts (channel_id, posted_at DESC);
 CREATE INDEX IF NOT EXISTS proactive_posts_run_id_idx ON proactive_posts (run_id) WHERE run_id IS NOT NULL;
+
+ALTER TABLE agent_tasks ALTER COLUMN thread_ts DROP NOT NULL;
+
+CREATE TABLE IF NOT EXISTS proactive_pending_bindings (
+    id bigserial PRIMARY KEY,
+    run_id text NOT NULL,
+    task_id uuid,
+    job_id bigint,
+    inserted_at timestamp without time zone NOT NULL DEFAULT timezone('UTC', now())
+);
+
+CREATE INDEX IF NOT EXISTS proactive_pending_bindings_run_id_idx ON proactive_pending_bindings (run_id);

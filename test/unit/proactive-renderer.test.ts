@@ -20,6 +20,7 @@ const mocks = vi.hoisted(() => ({
   recordProactiveReply: vi.fn(async () => {}),
   persistAssistantMessage: vi.fn(async () => {}),
   broadcast: vi.fn(async () => {}),
+  bindRunRecords: vi.fn(async (_runId: string, _key: string | null, _channel: string, _threadTs: string) => {}),
 }));
 
 vi.mock("../../lib/slack/api.ts", () => ({
@@ -45,6 +46,7 @@ vi.mock("../../lib/proactive-limits.ts", () => ({
   claimProactivePost: mocks.claimProactivePost,
   releaseProactivePost: mocks.releaseProactivePost,
 }));
+vi.mock("../../lib/proactive-bindings.ts", () => ({ bindRunRecords: mocks.bindRunRecords }));
 vi.mock("../../lib/agent/assistant-message.ts", () => ({
   recordProactiveReply: mocks.recordProactiveReply,
   persistAssistantMessage: mocks.persistAssistantMessage,
@@ -120,6 +122,34 @@ describe("a run Manfrod starts on its own", () => {
     expect(mocks.recordProactiveReply).not.toHaveBeenCalled();
     expect(getStream("D1", "")).toBeUndefined();
     expect(next).toHaveBeenCalledTimes(1);
+  });
+
+  it("binds the run's pending task and follow-up to the thread its reply opens", async () => {
+    const { emit } = setup({ kind: "trigger", ...PROACTIVE });
+    await emit("message.completed", final("Raport"));
+    expect(mocks.bindRunRecords).toHaveBeenCalledWith(RUN_ID, "recurring:r1", "D1", "111.1");
+  });
+
+  it("binds nothing when the reply could not be posted", async () => {
+    mocks.post.mockResolvedValue({ ok: false, error: "channel_not_found" } as never);
+    const { emit } = setup({ kind: "trigger", ...PROACTIVE });
+    await emit("message.completed", final("Raport"));
+    expect(mocks.bindRunRecords).not.toHaveBeenCalled();
+    mocks.post.mockReset();
+    mocks.post.mockResolvedValue({ ok: true, body: { ts: "900.1" } });
+  });
+
+  it("posts the reply of a check of a task that has no thread yet", async () => {
+    const { emit } = setup({ kind: "task", taskId: "t1", proactive: "1", proactiveKey: "task:t1", proactiveUncapped: "1" });
+    await emit("message.completed", final("Marek odpowiedział"));
+    expect(postsTo("D1").map(([, body]) => body.thread_ts)).toEqual(["111.1"]);
+    expect(mocks.bindRunRecords).toHaveBeenCalledWith(RUN_ID, "task:t1", "D1", "111.1");
+  });
+
+  it("keeps the final reply of a check in the task's own thread out of Slack", async () => {
+    const { emit } = setup({ kind: "task", taskId: "t1", threadTs: "5.1" }, "5.1");
+    await emit("message.completed", final("Nic nowego"));
+    expect(mocks.post).not.toHaveBeenCalled();
   });
 
   it("posts nothing for an empty final reply", async () => {
@@ -234,7 +264,7 @@ describe("a run Manfrod starts on its own", () => {
     expect(postsTo("D1").map(([, body]) => body.thread_ts)).toEqual(["111.1"]);
   });
 
-  it("adopts the thread a tool opened mid-run, so the reply and the person's answers land there", async () => {
+  it("adopts the thread a tool started with its card mid-run, so the reply and the person's answers land there", async () => {
     mocks.runThread.mockResolvedValue("77.1");
     const { emit, channel, alias } = setup({ kind: "trigger", ...PROACTIVE });
     await emit("turn.started", { turnId: "turn-1" });
@@ -249,11 +279,12 @@ describe("a run Manfrod starts on its own", () => {
     expect(isProactiveTurnActive("D1:77.1")).toBe(false);
   });
 
-  it("aliases a tool-opened thread even when the run ends with no-reply", async () => {
+  it("aliases and binds to a card thread even when the run ends with no-reply", async () => {
     mocks.runThread.mockResolvedValue("78.1");
     const { emit, alias } = setup({ kind: "trigger", ...PROACTIVE });
     await emit("turn.completed", { turnId: "turn-1" });
     expect(alias).toHaveBeenCalledWith("D1:78.1");
+    expect(mocks.bindRunRecords).toHaveBeenCalledWith(RUN_ID, "recurring:r1", "D1", "78.1");
     expect(mocks.post).not.toHaveBeenCalled();
   });
 

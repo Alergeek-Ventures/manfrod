@@ -7,7 +7,7 @@ import { db, tables } from "./db/index.ts";
 import { EVENTS, sendEvent } from "./inngest/client.ts";
 import { agentRuntime, type HandoffAuth } from "./inngest/runtime.ts";
 import { logger } from "./log.ts";
-import { claimProactivePost, releaseProactivePost, THREAD_REUSE_DAYS } from "./proactive-limits.ts";
+import { THREAD_REUSE_DAYS } from "./proactive-limits.ts";
 import { deleteMessage, post } from "./slack/api.ts";
 
 const { proactiveThreads } = tables;
@@ -65,7 +65,7 @@ export interface ProactiveOptions {
   key?: string | null;
   titleSource?: string;
   titleInOwnLanguage?: boolean;
-  attributes?: Record<string, string>;
+  attributes?: Record<string, string | string[]>;
 }
 
 export function proactiveAuth(
@@ -143,25 +143,11 @@ export async function runThread(runId: string): Promise<string | null> {
   return row?.threadTs ?? null;
 }
 
-export async function ensureRunThread(input: {
-  channel: string;
-  runId: string;
-  run: ProactiveRun;
-  kind: string;
-  fallbackTitle: string;
-}): Promise<ThreadResult> {
-  return db.transaction(async (tx) => {
-    await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`proactive_run:${input.runId}`}))`);
-    const existing = await runThread(input.runId);
-    if (existing) return { ok: true, threadTs: existing };
-    const claim = input.run.capped
-      ? await claimProactivePost({ channelId: input.channel, key: input.run.key, kind: input.kind, runId: input.runId })
-      : null;
-    if (input.run.capped && !claim) return { ok: false, error: "the person already got too many messages you started on your own" };
-    const opened = await openProactiveThread(input.channel, input.run, input.fallbackTitle, input.runId);
-    if (!opened.ok) await releaseProactivePost(claim);
-    return opened;
-  });
+export async function registerRunThread(channel: string, threadTs: string, run: ProactiveRun, runId: string): Promise<void> {
+  await db
+    .insert(proactiveThreads)
+    .values({ channelId: channel, threadTs, titled: true, threadKey: run.key, runId, lastPostedAt: sql`timezone('UTC'::text, now())` })
+    .onConflictDoNothing();
 }
 
 export async function discardProactiveThread(channel: string, threadTs: string): Promise<void> {

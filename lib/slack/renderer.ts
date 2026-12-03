@@ -22,6 +22,7 @@ import {
   runThread,
   touchProactiveThread,
 } from "../proactive.ts";
+import { bindRunRecords } from "../proactive-bindings.ts";
 import { claimProactivePost, releaseProactivePost } from "../proactive-limits.ts";
 import { post, setTitle, type SlackBody } from "./api.ts";
 import { feedbackBlock, feedbackChunk } from "./feedback.ts";
@@ -208,12 +209,17 @@ function adoptThread(channel: SlackEventContext, at: Where, threadTs: string) {
 }
 
 async function adoptRunThread(channel: SlackEventContext, ctx: Parameters<typeof runIdOf>[0], at: Where | null) {
-  if (!at || at.threadTs) return;
-  const threadTs = await runThread(runIdOf(ctx));
-  if (threadTs) adoptThread(channel, at, threadTs);
+  const run = proactiveRun(ctx);
+  if (!at || at.threadTs || !run) return;
+  const runId = runIdOf(ctx);
+  const threadTs = await runThread(runId);
+  if (!threadTs) return;
+  adoptThread(channel, at, threadTs);
+  await bindRunRecords(runId, run.key, at.channel, threadTs);
 }
 
-async function finishProactiveReply(at: Where & { threadTs: string }, content: string) {
+async function finishProactiveReply(at: Where & { threadTs: string }, run: ProactiveRun, runId: string, content: string) {
+  await bindRunRecords(runId, run.key, at.channel, at.threadTs);
   await touchProactiveThread(at.channel, at.threadTs);
   await recordProactiveReply(at.tool, `${at.channel}:${at.threadTs}`, content);
   await titleThreads(at, content);
@@ -233,7 +239,7 @@ async function deliverProactiveReply(
   const existing = where.threadTs ?? (await runThread(runId));
   if (existing && (await postProactive(where, existing, content))) {
     adoptThread(channel, where, existing);
-    await finishProactiveReply({ ...where, threadTs: existing }, content);
+    await finishProactiveReply({ ...where, threadTs: existing }, run, runId, content);
     return;
   }
   const opened = await openProactiveThread(where.channel, run, content, runId);
@@ -249,7 +255,7 @@ async function deliverProactiveReply(
     return;
   }
   adoptThread(channel, where, opened.threadTs);
-  await finishProactiveReply({ ...where, threadTs: opened.threadTs }, content);
+  await finishProactiveReply({ ...where, threadTs: opened.threadTs }, run, runId, content);
 }
 
 function releaseProactiveAuthor(at: Where | null, ctx: Parameters<typeof proactiveRun>[0]) {
@@ -366,7 +372,7 @@ export const manfrodRenderer = defineSlackRenderer({
         return;
       }
       if (!at) return;
-      if (at.tool.kind === TASK_KIND) {
+      if (at.tool.kind === TASK_KIND && !run) {
         log.info(`Slack ActivityHandler kept the final reply of task ${at.tool.taskId ?? "?"} out of Slack`);
         return;
       }

@@ -159,56 +159,15 @@ describe.skipIf(!enabled)("proactive threads", () => {
     expect(elsewhere.sent[0].attributes.proactiveUncapped).toBe("1");
   });
 
-  it("opens a run's thread once for all its tools, with the job key and one budget claim", async () => {
+  it("records a thread whose first message a tool posted as the run's thread, without posting anything itself", async () => {
     const user = await person();
     const channel = user.slackDmChannelId!;
     const runId = newRunId();
-    const results = await Promise.all(
-      [0, 1, 2].map(() => proactive.ensureRunThread({ channel, runId, run: run1, kind: "trigger", fallbackTitle: "x" })),
-    );
-    const threadTs = results[0].ok ? results[0].threadTs : null;
-    expect(results.every((result) => result.ok && result.threadTs === threadTs)).toBe(true);
-    expect(mocks.post).toHaveBeenCalledOnce();
-    expect(await proactive.runThread(runId)).toBe(threadTs);
-    expect((await threadsIn(channel))[0]).toMatchObject({ threadKey: "recurring:r1", runId });
-    const posts = await db.select().from(tables.proactivePosts).where(eq(tables.proactivePosts.runId, runId));
-    expect(posts).toHaveLength(1);
-    expect(await claim(channel, "recurring:r1", "trigger", runId)).toEqual({ id: posts[0].id, fresh: false });
-  });
-
-  it("refuses to open a run's thread over budget and releases the claim when Slack fails", async () => {
-    const user = await person();
-    const channel = user.slackDmChannelId!;
-    await claim(channel, "recurring:r1");
-    const refused = await proactive.ensureRunThread({ channel, runId: newRunId(), run: run1, kind: "trigger", fallbackTitle: "x" });
-    expect(refused).toEqual({ ok: false, error: expect.stringContaining("too many messages") });
+    expect(await proactive.runThread(runId)).toBeNull();
+    await proactive.registerRunThread(channel, "321.1", run1, runId);
     expect(mocks.post).not.toHaveBeenCalled();
-
-    mocks.post.mockResolvedValueOnce({ ok: false, error: "channel_not_found" } as never);
-    const runId = newRunId();
-    const failed = await proactive.ensureRunThread({
-      channel,
-      runId,
-      run: { ...run1, key: "recurring:r9" },
-      kind: "trigger",
-      fallbackTitle: "x",
-    });
-    expect(failed.ok).toBe(false);
-    expect(await db.select().from(tables.proactivePosts).where(eq(tables.proactivePosts.runId, runId))).toHaveLength(0);
-  });
-
-  it("opens an uncapped run's thread without touching the budget", async () => {
-    const user = await person();
-    const runId = newRunId();
-    const opened = await proactive.ensureRunThread({
-      channel: user.slackDmChannelId!,
-      runId,
-      run: { ...run1, key: "trigger:t1", capped: false },
-      kind: "trigger",
-      fallbackTitle: "x",
-    });
-    expect(opened.ok).toBe(true);
-    expect(await db.select().from(tables.proactivePosts).where(eq(tables.proactivePosts.runId, runId))).toHaveLength(0);
+    expect(await proactive.runThread(runId)).toBe("321.1");
+    expect((await threadsIn(channel))[0]).toMatchObject({ threadTs: "321.1", threadKey: "recurring:r1", runId, titled: true });
   });
 
   it("deletes an empty thread together with its row", async () => {

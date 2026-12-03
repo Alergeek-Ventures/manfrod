@@ -8,6 +8,9 @@ import { requestCapability } from "../../lib/tasks/capabilities.ts";
 import { canManage, getTask } from "../../lib/tasks/index.ts";
 import { defineManfrodTool } from "../lib/define-tool.ts";
 import { conversationThread } from "../lib/run-thread.ts";
+import { registerRunThread } from "../../lib/proactive.ts";
+import { bindRunRecords } from "../../lib/proactive-bindings.ts";
+import { claimProactivePost, releaseProactivePost } from "../../lib/proactive-limits.ts";
 
 const log = logger("Tools.RequestCapability");
 
@@ -40,9 +43,10 @@ export default defineManfrodTool({
   }),
   async execute(input, ctx, runtime) {
     if (ctx.kind === SELF_REVIEW_KIND) return "Self-review can't request capabilities.";
-    const thread = await conversationThread(ctx, runtime, input.title);
-    if (!thread.ok) return `There is no Slack conversation to post the request in. ${thread.error}`;
-    const { channelId, threadTs } = thread;
+    const thread = await conversationThread(ctx, runtime);
+    if (thread.kind === "none") return `There is no Slack conversation to post the request in. ${thread.error}`;
+    const { channelId } = thread;
+    const threadTs = thread.kind === "thread" ? thread.threadTs : null;
     const requester = await getUser(ctx.userId);
     if (!requester) return "I don't know who is asking.";
     const task = input.task_id ? await getTask(input.task_id) : null;
@@ -59,6 +63,12 @@ export default defineManfrodTool({
     const description = gate.extend
       ? `${input.description}\n\nExtend the open self-modify pull request #${gate.extend.number} (${gate.extend.url}) instead of opening a new one.`
       : input.description;
+    const pending = thread.kind === "pending" ? thread : null;
+    const claim = pending?.run.capped
+      ? await claimProactivePost({ channelId, key: pending.run.key, kind: ctx.kind, runId: pending.runId })
+      : null;
+    if (pending?.run.capped && !claim)
+      return "Could not post the request: this person already got too many messages you started on your own today.";
     const result = await requestCapability({
       requester,
       task,
@@ -71,6 +81,10 @@ export default defineManfrodTool({
       channelId,
       threadTs,
     });
+    if (pending && result.ok && !result.elsewhere) {
+      await registerRunThread(channelId, result.request.threadTs, pending.run, pending.runId);
+      await bindRunRecords(pending.runId, pending.run.key, channelId, result.request.threadTs);
+    } else if (pending) await releaseProactivePost(claim);
     if (!result.ok) return `Could not post the request: ${result.error}`;
     return `${result.elsewhere ? "Posted the request in the admins' channel, since no admin can approve it here." : "Posted the request here."} ${task ? `Task ${task.id} is paused until an admin decides.` : "Wait for an admin to decide."} Don't build it before it is approved.`;
   },

@@ -1,21 +1,22 @@
 import type { ToolContext } from "eve/tools";
-import { proactiveRun, runIdOf, type ToolCtx } from "../../lib/agent/context.ts";
-import { ensureRunThread } from "../../lib/proactive.ts";
+import { proactiveRun, runIdOf, type ProactiveRun, type ToolCtx } from "../../lib/agent/context.ts";
+import { runThread } from "../../lib/proactive.ts";
 
-export type ConversationThread = { ok: true; channelId: string; threadTs: string } | { ok: false; error: string };
+export type ConversationThread =
+  | { kind: "thread"; channelId: string; threadTs: string }
+  | { kind: "pending"; channelId: string; runId: string; run: ProactiveRun }
+  | { kind: "none"; error: string };
 
-export async function conversationThread(
-  ctx: ToolCtx,
-  runtime: Pick<ToolContext, "session">,
-  fallbackTitle: string,
-): Promise<ConversationThread> {
+export const PENDING_THREAD_NOTE =
+  "It is attached to this conversation: your reply opens its thread. If you end this run without replying, nothing is posted now and its own later run opens the thread once it has something to say.";
+
+export async function conversationThread(ctx: ToolCtx, runtime: Pick<ToolContext, "session">): Promise<ConversationThread> {
   const channelId = ctx.msgCtx.channel;
   const current = ctx.msgCtx.threadTs ?? ctx.msgCtx.ts;
-  if (channelId && current) return { ok: true, channelId, threadTs: current };
+  if (channelId && current) return { kind: "thread", channelId, threadTs: current };
   const run = proactiveRun(runtime);
-  if (!channelId || !run) return { ok: false, error: "There is no Slack conversation here." };
-  const opened = await ensureRunThread({ channel: channelId, runId: runIdOf(runtime), run, kind: ctx.kind, fallbackTitle });
-  return opened.ok
-    ? { ok: true, channelId, threadTs: opened.threadTs }
-    : { ok: false, error: `Could not open a thread in the direct message: ${opened.error}.` };
+  if (!channelId || !run) return { kind: "none", error: "There is no Slack conversation here." };
+  const runId = runIdOf(runtime);
+  const opened = await runThread(runId);
+  return opened ? { kind: "thread", channelId, threadTs: opened } : { kind: "pending", channelId, runId, run };
 }

@@ -10,9 +10,16 @@ import { SELF_REVIEW_KIND } from "../../lib/self-review/rules.ts";
 import { AT_DOC, parseAt } from "../lib/reminders.ts";
 import { blank, isChannelMember } from "../lib/slack.ts";
 import { defineManfrodTool } from "../lib/define-tool.ts";
-import { conversationThread } from "../lib/run-thread.ts";
+import { conversationThread, PENDING_THREAD_NOTE } from "../lib/run-thread.ts";
+import { addPendingBinding } from "../../lib/proactive-bindings.ts";
 
-type TaskThread = { channelId: string; threadTs: string; readableLevels: string[]; writeAccess: string[] };
+type TaskThread = {
+  channelId: string;
+  threadTs: string | null;
+  readableLevels: string[];
+  writeAccess: string[];
+  pendingRun: string | null;
+};
 
 async function taskThread(
   input: { channel?: string; thread_ts?: string; title: string },
@@ -22,10 +29,12 @@ async function taskThread(
   const named = blank(input.channel);
   const ts = blank(input.thread_ts);
   if (!named) {
-    const current = ts && ctx.msgCtx.channel ? { ok: true as const, channelId: ctx.msgCtx.channel, threadTs: ts } : null;
-    const thread = current ?? (await conversationThread(ctx, runtime, input.title));
-    if (!thread.ok) return `There is no Slack conversation to attach the task to. ${thread.error}`;
-    return { channelId: thread.channelId, threadTs: thread.threadTs, readableLevels: ctx.readableLevels, writeAccess: ctx.writeAccess };
+    const access = { readableLevels: ctx.readableLevels, writeAccess: ctx.writeAccess };
+    if (ts && ctx.msgCtx.channel) return { channelId: ctx.msgCtx.channel, threadTs: ts, ...access, pendingRun: null };
+    const thread = await conversationThread(ctx, runtime);
+    if (thread.kind === "none") return `There is no Slack conversation to attach the task to. ${thread.error}`;
+    if (thread.kind === "pending") return { channelId: thread.channelId, threadTs: null, ...access, pendingRun: thread.runId };
+    return { channelId: thread.channelId, threadTs: thread.threadTs, ...access, pendingRun: null };
   }
   if (!ts) return "Give the thread_ts of the thread in that channel (post-slack-message returns it).";
   const resolved = await resolveChannel(named);
@@ -33,7 +42,7 @@ async function taskThread(
   const person = await getUser(ctx.userId);
   if (!person || !(await isChannelMember(resolved.id, person.slackId)))
     return "You can only attach a task to a thread in a channel the person you act for is a member of.";
-  return { channelId: resolved.id, threadTs: ts, ...(await resolveAccess(ctx.userId, resolved.id)) };
+  return { channelId: resolved.id, threadTs: ts, ...(await resolveAccess(ctx.userId, resolved.id)), pendingRun: null };
 }
 
 export default defineManfrodTool({
@@ -74,6 +83,7 @@ export default defineManfrodTool({
     if (ctx.kind === SELF_REVIEW_KIND) return "Self-review can't start tasks.";
     const thread = await taskThread(input, ctx, runtime);
     if (typeof thread === "string") return thread;
+    const { pendingRun, ...place } = thread;
     const firstCheckAt = input.first_check_at ? parseAt(input.first_check_at) : null;
     const deadline = input.deadline ? parseAt(input.deadline) : null;
     if ((input.first_check_at && !firstCheckAt) || (input.deadline && !deadline))
@@ -85,11 +95,12 @@ export default defineManfrodTool({
       goal: input.goal,
       successCriteria: input.success_criteria,
       plan: input.plan ?? null,
-      ...thread,
+      ...place,
       checkEveryMinutes: input.check_every_minutes,
       firstCheckAt: firstCheckAt && firstCheckAt > new Date() ? firstCheckAt : null,
       deadline,
     });
-    return `Task ${task.id} created; first check ${task.nextCheckAt ? formatLocal(task.nextCheckAt) : "not scheduled"} (Warsaw time), then every ${task.checkEveryMinutes} minutes until you close it with update-task.`;
+    if (pendingRun) await addPendingBinding(pendingRun, { taskId: task.id });
+    return `Task ${task.id} created; first check ${task.nextCheckAt ? formatLocal(task.nextCheckAt) : "not scheduled"} (Warsaw time), then every ${task.checkEveryMinutes} minutes until you close it with update-task.${pendingRun ? ` ${PENDING_THREAD_NOTE}` : ""}`;
   },
 });
