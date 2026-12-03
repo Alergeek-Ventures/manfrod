@@ -7,8 +7,8 @@ import { db, tables } from "./db/index.ts";
 import { EVENTS, sendEvent } from "./inngest/client.ts";
 import { agentRuntime, type HandoffAuth } from "./inngest/runtime.ts";
 import { logger } from "./log.ts";
-import { THREAD_REUSE_DAYS } from "./proactive-limits.ts";
-import { post } from "./slack/api.ts";
+import { claimProactivePost, releaseProactivePost, THREAD_REUSE_DAYS } from "./proactive-limits.ts";
+import { deleteMessage, post } from "./slack/api.ts";
 
 const { proactiveThreads } = tables;
 const log = logger("Proactive");
@@ -45,19 +45,23 @@ export async function startThread(
   channel: string,
   title: string,
   key: string | null = null,
-): Promise<{ ok: true; threadTs: string } | { ok: false; error: string }> {
+  runId: string | null = null,
+): Promise<ThreadResult> {
   const result = await post("chat.postMessage", { channel, text: title });
   if (!result.ok) return { ok: false, error: result.error };
   const threadTs = result.body.ts as string;
   await db
     .insert(proactiveThreads)
-    .values({ channelId: channel, threadTs, titled: true, threadKey: key, lastPostedAt: sql`timezone('UTC'::text, now())` })
+    .values({ channelId: channel, threadTs, titled: true, threadKey: key, runId, lastPostedAt: sql`timezone('UTC'::text, now())` })
     .onConflictDoNothing();
   return { ok: true, threadTs };
 }
 
+export type ThreadResult = { ok: true; threadTs: string } | { ok: false; error: string };
+
 export interface ProactiveOptions {
   kind?: string;
+  capped?: boolean;
   key?: string | null;
   titleSource?: string;
   titleInOwnLanguage?: boolean;
@@ -79,6 +83,7 @@ export function proactiveAuth(
     ...(options.key ? { [PROACTIVE_ATTRIBUTES.key]: options.key } : {}),
     ...(options.titleSource ? { [PROACTIVE_ATTRIBUTES.titleSource]: options.titleSource.slice(0, TITLE_SOURCE_LIMIT) } : {}),
     ...(options.titleInOwnLanguage ? { [PROACTIVE_ATTRIBUTES.titleInOwnLanguage]: "1" } : {}),
+    ...(options.capped === false ? { [PROACTIVE_ATTRIBUTES.uncapped]: "1" } : {}),
   });
 }
 
@@ -90,7 +95,7 @@ export async function keyedThread(channel: string, key: string): Promise<string 
       and(
         eq(proactiveThreads.channelId, channel),
         eq(proactiveThreads.threadKey, key),
-        gte(proactiveThreads.lastPostedAt, sql`timezone('UTC'::text, now()) - make_interval(days => ${THREAD_REUSE_DAYS})`),
+        gte(proactiveThreads.insertedAt, sql`timezone('UTC'::text, now()) - make_interval(days => ${THREAD_REUSE_DAYS})`),
       ),
     )
     .orderBy(desc(proactiveThreads.lastPostedAt))
@@ -117,15 +122,52 @@ export async function continueProactive(
   thread: { channelId: string; threadTs: string },
   options: ProactiveOptions = {},
 ): Promise<ProactiveResult> {
+  const continued = { ...options, capped: false };
   const user = await getUser(userId);
-  if (!user?.slackDmChannelId || user.slackDmChannelId !== thread.channelId) return deliverProactive(userId, prompt, options);
-  await agentRuntime().sendToSlack(thread, prompt, proactiveAuth(userId, user.slackId, thread, options));
+  if (!user?.slackDmChannelId || user.slackDmChannelId !== thread.channelId) return deliverProactive(userId, prompt, continued);
+  await agentRuntime().sendToSlack(thread, prompt, proactiveAuth(userId, user.slackId, thread, continued));
   return { ok: true };
 }
 
-export async function openProactiveThread(channel: string, run: ProactiveRun, content: string) {
+export async function openProactiveThread(channel: string, run: ProactiveRun, content: string, runId: string | null = null) {
   const title = run.titleSource ? await proactiveTitle(run.titleSource, run.titleInOwnLanguage) : await proactiveTitle(content, true);
-  return startThread(channel, title, run.key);
+  return startThread(channel, title, run.key, runId);
+}
+
+export async function runThread(runId: string): Promise<string | null> {
+  const [row] = await db
+    .select({ threadTs: proactiveThreads.threadTs })
+    .from(proactiveThreads)
+    .where(eq(proactiveThreads.runId, runId))
+    .limit(1);
+  return row?.threadTs ?? null;
+}
+
+export async function ensureRunThread(input: {
+  channel: string;
+  runId: string;
+  run: ProactiveRun;
+  kind: string;
+  fallbackTitle: string;
+}): Promise<ThreadResult> {
+  return db.transaction(async (tx) => {
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`proactive_run:${input.runId}`}))`);
+    const existing = await runThread(input.runId);
+    if (existing) return { ok: true, threadTs: existing };
+    const claim = input.run.capped
+      ? await claimProactivePost({ channelId: input.channel, key: input.run.key, kind: input.kind, runId: input.runId })
+      : null;
+    if (input.run.capped && !claim) return { ok: false, error: "the person already got too many messages you started on your own" };
+    const opened = await openProactiveThread(input.channel, input.run, input.fallbackTitle, input.runId);
+    if (!opened.ok) await releaseProactivePost(claim);
+    return opened;
+  });
+}
+
+export async function discardProactiveThread(channel: string, threadTs: string): Promise<void> {
+  const result = await deleteMessage(channel, threadTs);
+  if (!result.ok) log.error(`Proactive: failed to delete the empty thread ${threadTs} in ${channel}: ${result.error}`);
+  await db.delete(proactiveThreads).where(and(eq(proactiveThreads.channelId, channel), eq(proactiveThreads.threadTs, threadTs)));
 }
 
 export async function touchProactiveThread(channel: string, threadTs: string): Promise<void> {

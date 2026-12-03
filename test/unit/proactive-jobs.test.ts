@@ -42,13 +42,18 @@ describe("jobs Manfrod runs on its own", () => {
     }
   });
 
+  it("runs a one-time reminder the person asked for outside the budget", async () => {
+    await executeJob(job("trigger", { trigger_id: "t2", user_id: "franek", prompt: "przerwa" }));
+    expect(mocks.deliverProactive).toHaveBeenCalledWith("franek", "przerwa", { kind: "trigger", key: "trigger:t2", capped: false });
+  });
+
   it("keeps a follow-up in its DM thread under the trigger's key", async () => {
     await executeJob(job("trigger", { trigger_id: "t1", user_id: "franek", prompt: "check", dm_channel_id: "D1", dm_thread_ts: "5.1" }));
     expect(mocks.continueProactive).toHaveBeenCalledWith(
       "franek",
       "check",
       { channelId: "D1", threadTs: "5.1" },
-      { kind: "trigger", key: "trigger:t1" },
+      { kind: "trigger", key: "trigger:t1", capped: false },
     );
   });
 

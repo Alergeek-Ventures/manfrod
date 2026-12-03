@@ -52,6 +52,7 @@ const { handleMessage, inboundFromRaw } = await import("../../lib/slack/routing.
 const { resolveAccess } = await import("../../lib/memory/access.ts");
 const { currentContext } = await import("../../lib/agent/system-prompt.ts");
 const { userContext } = await import("../../lib/slack/state.ts");
+const { clearActiveAuthor, setActiveAuthor } = await import("../../lib/agent/turns.ts");
 
 const sends: Body[] = [];
 const dispatcher: Dispatcher = {
@@ -93,6 +94,31 @@ describe("DM access", () => {
     expect(resolveAccess).toHaveBeenCalledWith("user-U2", "D1");
     expect(sends.at(-1)?.auth.attributes.threadTs).toBe(threadTs);
     expect(sends.at(-1)?.auth.attributes.readableLevels).toContain("private/user-U2");
+  });
+});
+
+describe("a person's message while Manfrod's own run is busy in the thread", () => {
+  it("is queued as its own turn instead of being steered into the scheduled run", async () => {
+    const threadTs = nextTs();
+    setActiveAuthor(`D1:${threadTs}`, "user-U2", true);
+    await handleMessage(
+      inboundFromRaw({ type: "message", channel: "D1", user: "U2", text: "a ile mi zostało?", ts: nextTs(), thread_ts: threadTs }, "D1"),
+      dispatcher,
+    );
+    expect(sends.at(-1)?.turnPolicy).toBe("queue");
+    expect(sends.at(-1)?.auth.attributes.kind).toBe("slack");
+    clearActiveAuthor(`D1:${threadTs}`);
+  });
+
+  it("is still steered into the person's own running turn", async () => {
+    const threadTs = nextTs();
+    setActiveAuthor(`D1:${threadTs}`, "user-U2");
+    await handleMessage(
+      inboundFromRaw({ type: "message", channel: "D1", user: "U2", text: "i jeszcze to", ts: nextTs(), thread_ts: threadTs }, "D1"),
+      dispatcher,
+    );
+    expect(sends.at(-1)?.turnPolicy).toBe("steer");
+    clearActiveAuthor(`D1:${threadTs}`);
   });
 });
 

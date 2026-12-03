@@ -1,3 +1,4 @@
+import { broadcast } from "../events/index.ts";
 import { EVENTS, sendEvent } from "../inngest/client.ts";
 import { logger } from "../log.ts";
 import { createMessage } from "../memory/messages.ts";
@@ -18,4 +19,9 @@ export async function persistAssistantMessage(tool: ToolCtx, sessionKey: string,
     log.error(`Agent.Server failed to persist assistant message for user ${tool.userId}: ${(error as Error).message}`);
   }
   await sendEvent(EVENTS.sessionActivity, { sessionKey, writeAccess: tool.writeAccess, slackChannelId: tool.msgCtx.channel });
+}
+
+export async function recordProactiveReply(tool: ToolCtx, sessionKey: string, content: string): Promise<void> {
+  await persistAssistantMessage(tool, sessionKey, content);
+  await broadcast("responding", { userId: tool.userId || null, sessionKey, source: "proactive", meta: { content } });
 }

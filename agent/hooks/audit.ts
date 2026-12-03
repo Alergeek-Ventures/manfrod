@@ -5,7 +5,7 @@ import { clearActiveAuthor, endTurn, setActiveAuthor, startTurn, turnFor } from 
 import { broadcast, emit } from "../../lib/events/index.ts";
 import { cost } from "../../lib/pricing.ts";
 import { logger } from "../../lib/log.ts";
-import { toolCtx, type ToolCtx } from "../../lib/agent/context.ts";
+import { proactiveRun, toolCtx, type ToolCtx } from "../../lib/agent/context.ts";
 import { isRehearsal } from "../../lib/rehearsal/guard.ts";
 
 const log = logger("Agent.Server");
@@ -36,7 +36,7 @@ export default defineHook({
       if (isRehearsal(toolCtx(ctx).kind)) return;
       const tool = toolCtx(ctx);
       startTurn(ctx.session.id, tool.userId);
-      if (tool.sessionKey) setActiveAuthor(tool.sessionKey, tool.userId);
+      if (tool.sessionKey) setActiveAuthor(tool.sessionKey, tool.userId, proactiveRun(ctx) !== null);
       emit("thinking", { ...eventCtx(tool), meta: baseMeta(tool) });
     },
 
@@ -143,6 +143,7 @@ export default defineHook({
         if (text.trim() !== "") emit("narrating", { ...eventCtx(tool), meta: { text } });
         return;
       }
+      if (proactiveRun(ctx)) return;
       const content = text.trim() === "" ? "👍" : text;
       if (tool.sessionKey) await persistAssistantMessage(tool, tool.sessionKey, content);
       await broadcast("responding", { ...eventCtx(tool), meta: { content } });

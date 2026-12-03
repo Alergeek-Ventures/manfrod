@@ -38,11 +38,10 @@ async function sendProactiveOrThrow(
   userId: string,
   prompt: string,
   triggerId: string,
-  key: string,
+  options: { kind: string; key: string; capped?: boolean },
   thread: { channelId: string; threadTs: string } | null = null,
 ) {
   const log = logger("TriggerWorker");
-  const options = { kind: "trigger", key };
   const result = thread ? await continueProactive(userId, prompt, thread, options) : await deliverProactive(userId, prompt, options);
   if (!result.ok) {
     log.error(`TriggerWorker: failed to send trigger '${triggerId}' for user ${userId}: ${result.error}`);
@@ -65,13 +64,19 @@ async function runRecurringReminder(args: Record<string, string>) {
     return;
   }
   const prompt = `[Recurring Reminder: ${reminder.name}]\n\n${reminder.instructions}`.trim();
-  await sendProactiveOrThrow(userId, prompt, `recurring:${reminder.name}`, `recurring:${reminder.id}`);
+  await sendProactiveOrThrow(userId, prompt, `recurring:${reminder.name}`, { kind: "trigger", key: `recurring:${reminder.id}` });
 }
 
 async function runOneTimeTrigger(args: Record<string, string>) {
   logger("TriggerWorker").info(`TriggerWorker: executing one-time trigger '${args.trigger_id}' for user ${args.user_id}`);
   const thread = args.dm_channel_id && args.dm_thread_ts ? { channelId: args.dm_channel_id, threadTs: args.dm_thread_ts } : null;
-  await sendProactiveOrThrow(args.user_id, args.prompt, args.trigger_id, `trigger:${args.trigger_id}`, thread);
+  await sendProactiveOrThrow(
+    args.user_id,
+    args.prompt,
+    args.trigger_id,
+    { kind: "trigger", key: `trigger:${args.trigger_id}`, capped: false },
+    thread,
+  );
 }
 
 async function skillRunnerAuth(): Promise<HandoffAuth> {

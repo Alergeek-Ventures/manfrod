@@ -2,7 +2,7 @@ import type { FilePart, UserContent } from "ai";
 import { findOrCreateBySlackId, getUserBySlackId } from "../accounts.ts";
 import { channelLanguage } from "../agent-settings.ts";
 import { decide } from "../agent/response-gate.ts";
-import { activeAuthor } from "../agent/turns.ts";
+import { activeAuthor, isProactiveTurnActive } from "../agent/turns.ts";
 import type { User } from "../db/schema.ts";
 import { broadcast } from "../events/index.ts";
 import { EVENTS, sendEvent } from "../inngest/client.ts";
@@ -220,7 +220,7 @@ async function dispatch(
   const backlog = takeBacklog(sessionKey);
   const context = backlog.contents;
   const current = activeAuthor(sessionKey);
-  const turnPolicy = current && current !== userId ? "queue" : "steer";
+  const turnPolicy = current && (current !== userId || isProactiveTurnActive(sessionKey)) ? "queue" : "steer";
   lastContent.set(sessionKey, contents.at(-1) ?? "");
 
   const deliver = async () => {
@@ -552,7 +552,7 @@ async function handleThreadReply(inbound: Inbound, dispatcher: Dispatcher): Prom
   const content = `${catchUp.text}[from: ${formatAuthor(user.name, inbound.user)}]\n${withFilesNote(await withMentionNames(cleaned), inbound.files)}`;
   const files = [...catchUp.files, ...fileParts(inbound.files)];
 
-  if (activeAuthor(sessionKey) === user.id) {
+  if (activeAuthor(sessionKey) === user.id && !isProactiveTurnActive(sessionKey)) {
     await deliverImmediate(dispatcher, user, inbound, inbound.threadTs, content, files, accessChannel);
     return true;
   }

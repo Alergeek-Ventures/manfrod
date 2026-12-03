@@ -7,6 +7,7 @@ import { SELF_REVIEW_KIND } from "../../lib/self-review/rules.ts";
 import { requestCapability } from "../../lib/tasks/capabilities.ts";
 import { canManage, getTask } from "../../lib/tasks/index.ts";
 import { defineManfrodTool } from "../lib/define-tool.ts";
+import { conversationThread } from "../lib/run-thread.ts";
 
 const log = logger("Tools.RequestCapability");
 
@@ -37,11 +38,11 @@ export default defineManfrodTool({
       .optional()
       .describe("Set to true after you saw the open self-modify pull requests and none of them is about this"),
   }),
-  async execute(input, ctx) {
+  async execute(input, ctx, runtime) {
     if (ctx.kind === SELF_REVIEW_KIND) return "Self-review can't request capabilities.";
-    const channelId = ctx.msgCtx.channel;
-    const threadTs = ctx.msgCtx.threadTs ?? ctx.msgCtx.ts;
-    if (!channelId || !threadTs) return "There is no Slack conversation to post the request in.";
+    const thread = await conversationThread(ctx, runtime, input.title);
+    if (!thread.ok) return `There is no Slack conversation to post the request in. ${thread.error}`;
+    const { channelId, threadTs } = thread;
     const requester = await getUser(ctx.userId);
     if (!requester) return "I don't know who is asking.";
     const task = input.task_id ? await getTask(input.task_id) : null;
