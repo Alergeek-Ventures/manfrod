@@ -1,7 +1,8 @@
 import { createHash } from "node:crypto";
 import { getUser } from "../../lib/accounts.ts";
 import { tables } from "../../lib/db/index.ts";
-import { getRecurringReminderById } from "../../lib/memory/reminders.ts";
+import { getRecurringReminderById, maxRunsPerDay } from "../../lib/memory/reminders.ts";
+import { DAILY_POSTS_PER_RECIPIENT, JOB_POST_GAP_MINUTES } from "../../lib/proactive-limits.ts";
 import { ValidationError } from "../../lib/memory/nodes.ts";
 
 export const { jobs } = tables;
@@ -46,4 +47,12 @@ export async function reminderNotFound(id: string): Promise<string> {
 export function dmThread(msgCtx: { channel: string | null; threadTs: string | null; ts: string | null }): Record<string, string> {
   const threadTs = msgCtx.threadTs ?? msgCtx.ts;
   return msgCtx.channel?.startsWith("D") && threadTs ? { dm_channel_id: msgCtx.channel, dm_thread_ts: threadTs } : {};
+}
+
+export const FREQUENT_RUNS_PER_DAY = 4;
+
+export function frequentScheduleNote(cron: string, timezone: string): string {
+  const runs = maxRunsPerDay(cron, timezone);
+  if (runs <= FREQUENT_RUNS_PER_DAY) return "";
+  return ` It runs up to ${runs} times a day, so its instructions must say to end the run with no-reply whenever there is nothing new to send: a silent run posts nothing. Runs that do write continue in one thread in the owner's DM, and messages it would send within ${JOB_POST_GAP_MINUTES} minutes of the last one, or beyond ${DAILY_POSTS_PER_RECIPIENT} unprompted messages a day to that person, are dropped.`;
 }

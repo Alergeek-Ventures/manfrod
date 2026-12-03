@@ -12,8 +12,9 @@ const { recurringReminders, users } = tables;
 
 export type ReminderWithUser = RecurringReminder & { user: User | null };
 
-export const MIN_INTERVAL_MINUTES = 30;
+export const MIN_INTERVAL_MINUTES = 60;
 const INTERVAL_SAMPLE_RUNS = 48;
+const DAYS_SAMPLED = 7;
 
 export function validateCron(cron: string): string | null {
   let schedule: Cron;
@@ -25,8 +26,25 @@ export function validateCron(cron: string): string | null {
   const runs = schedule.nextRuns(INTERVAL_SAMPLE_RUNS);
   const shortest = runs.slice(1).reduce((min, run, index) => Math.min(min, run.getTime() - runs[index].getTime()), Infinity);
   return shortest < MIN_INTERVAL_MINUTES * 60_000
-    ? `runs more often than every ${MIN_INTERVAL_MINUTES} minutes; each run is a full agent turn, so pick a sparser schedule`
+    ? `runs more often than once an hour; each run is a full agent turn, so pick a sparser schedule`
     : null;
+}
+
+export function maxRunsPerDay(cron: string, timezone = "Europe/Warsaw"): number {
+  let schedule: Cron;
+  try {
+    schedule = new Cron(cron, { paused: true, timezone });
+  } catch {
+    return 0;
+  }
+  const until = Date.now() + DAYS_SAMPLED * 86_400_000;
+  const perDay = new Map<string, number>();
+  for (const run of schedule.nextRuns(DAYS_SAMPLED * 24 * (60 / MIN_INTERVAL_MINUTES))) {
+    if (run.getTime() > until) break;
+    const day = run.toLocaleDateString("en-CA", { timeZone: timezone });
+    perDay.set(day, (perDay.get(day) ?? 0) + 1);
+  }
+  return Math.max(0, ...perDay.values());
 }
 
 function validate(attrs: Partial<RecurringReminder>, requireAll: boolean) {
