@@ -64,24 +64,37 @@ export const newestPrior = (...candidates: (PriorMessage | null)[]): PriorMessag
     null,
   );
 
-export async function lastAssistantMessageBefore(sessionKeyPattern: string, before: Date): Promise<PriorMessage | null> {
+export async function lastAssistantMessageBefore(sessionKeyPattern: string, before: Date, since?: Date): Promise<PriorMessage | null> {
   const session = sessionKeyPattern.endsWith("%")
     ? like(messages.sessionKey, sessionKeyPattern)
     : eq(messages.sessionKey, sessionKeyPattern);
   const [row] = await db
     .select({ content: messages.content, at: messages.receivedAt })
     .from(messages)
-    .where(and(session, eq(messages.role, "assistant"), lt(messages.receivedAt, before)))
+    .where(
+      and(session, eq(messages.role, "assistant"), lt(messages.receivedAt, before), since ? gte(messages.receivedAt, since) : undefined),
+    )
     .orderBy(desc(messages.receivedAt))
     .limit(1);
   return row ?? null;
 }
 
-export async function lastSentDmBefore(channelId: string, before: Date, messageTs?: string): Promise<PriorMessage | null> {
+export async function lastSentDmBefore(
+  channelId: string,
+  before: Date,
+  opts: { messageTs?: string; since?: Date } = {},
+): Promise<PriorMessage | null> {
   const [row] = await db
     .select({ content: sentDms.text, at: sentDms.insertedAt })
     .from(sentDms)
-    .where(and(eq(sentDms.channelId, channelId), lt(sentDms.insertedAt, before), messageTs ? eq(sentDms.messageTs, messageTs) : undefined))
+    .where(
+      and(
+        eq(sentDms.channelId, channelId),
+        lt(sentDms.insertedAt, before),
+        opts.messageTs ? eq(sentDms.messageTs, opts.messageTs) : undefined,
+        opts.since ? gte(sentDms.insertedAt, opts.since) : undefined,
+      ),
+    )
     .orderBy(desc(sentDms.insertedAt))
     .limit(1);
   return row ?? null;

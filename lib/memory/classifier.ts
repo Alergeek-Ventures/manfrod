@@ -99,13 +99,23 @@ async function assistantMessagesRepliedTo(
       const previous = threadTs
         ? newestPrior(
             await lastAssistantMessageBefore(`${channelId}:${threadTs}`, sentAt),
-            dm ? await lastSentDmBefore(channelId, sentAt, threadTs) : null,
+            dm ? await lastSentDmBefore(channelId, sentAt, { messageTs: threadTs }) : null,
           )
-        : newestPrior(await lastAssistantMessageBefore(`${channelId}:%`, sentAt), await lastSentDmBefore(channelId, sentAt));
+        : await latestDmBefore(channelId, sentAt);
       return [message.ts, previous?.content ?? null] as const;
     }),
   );
   return new Map(entries.filter((entry): entry is readonly [string, string] => entry[1] !== null));
+}
+
+const DM_CONTEXT_WINDOW_MS = 12 * 3_600_000;
+
+async function latestDmBefore(channelId: string, sentAt: Date) {
+  const since = new Date(sentAt.getTime() - DM_CONTEXT_WINDOW_MS);
+  return newestPrior(
+    await lastAssistantMessageBefore(`${channelId}:%`, sentAt, since),
+    await lastSentDmBefore(channelId, sentAt, { since }),
+  );
 }
 
 async function recordedAbsences(userIds: Map<string, string>): Promise<Map<string, string[]>> {
