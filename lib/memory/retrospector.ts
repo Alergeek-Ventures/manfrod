@@ -224,22 +224,23 @@ Wrong or outdated facts mislead Manfrod far more than missing ones, so
 every slipbox note is also a check for older notes it corrects. Before
 marking a slipbox note processed, search for older notes about the same
 person and subject (search with their name and the subject, find_similar)
-and compare what each one states.
+and compare what each one states. Every listing shows the date a note was
+written.
 
-When two notes disagree, the newer one (by written date) is the
-correction, even when it is shorter or worded as an aside ("wcześniejsza
-notatka była myląca", "od grudnia już tylko Claude"):
+When a newer note plainly states a different value for the same fact
+about the same person or thing (which tool someone uses, their schedule,
+a setting, a decision, whether something still applies), the newer one
+is the correction:
 - The older note states only the outdated fact → delete_node.
 - The older note also holds something still true → update_node to keep
   that part and drop the outdated claim.
-- The newer note itself only says the old one was wrong → keep one note
-  with the correct fact, written plainly without "earlier note" wording.
-- A note that contradicts what its own author said in a newer note, or
-  that reads as a garbled version of a clearer newer one, is wrong too.
+- The newer note only says an earlier one was wrong → keep one note with
+  the correct fact, written plainly without "earlier note" wording.
 
-Only when the dates don't settle which one is right (same day, different
-authors who disagree), keep both and link them with a context naming the
-disagreement.
+Keep both and link them with a context naming the disagreement when the
+newer note is vaguer, garbled or only makes sense with context you can't
+see, when the two are about different people, projects or periods, or
+when the dates don't settle which one is right.
 
 ## Structure Notes
 
@@ -865,7 +866,7 @@ async function toolHandlers(userId: string, readableLevels: string[], writeAcces
       if (!project.ok) return unknownProject(args.project);
       const found = await memorySearch(userId, readableLevels, args.query, { limit: args.limit ?? 5, projectId: project.id });
       if (found.length === 0) return "No matching nodes found.";
-      return `Found ${found.length} nodes:\n${found.map((node) => `- [${node.id}] ${node.content}`).join("\n")}`;
+      return `Found ${found.length} nodes:\n${found.map((node) => `- [${node.id}] (${writtenOn(node)}) ${node.content}`).join("\n")}`;
     },
     async list_projects() {
       const projects = await listProjects();
@@ -875,7 +876,7 @@ async function toolHandlers(userId: string, readableLevels: string[], writeAcces
     async get_node(args) {
       const node = await getNodeAccessible(readableLevels, args.id);
       if (!node) return `Node not found: ${args.id}`;
-      return `Node ${args.id}:\nContent: ${node.content}\nProcessed: ${node.processedAt ? "yes" : "no (in slipbox)"}`;
+      return `Node ${args.id} (written ${writtenOn(node)}):\nContent: ${node.content}\nProcessed: ${node.processedAt ? "yes" : "no (in slipbox)"}`;
     },
     async find_similar(args) {
       const node = await getNodeAccessible(readableLevels, args.id);
@@ -883,7 +884,8 @@ async function toolHandlers(userId: string, readableLevels: string[], writeAcces
       const results = await similarNodes(node, readableLevels, { limit: args.limit ?? 5 });
       if (results.length === 0) return `No similar nodes found for ${args.id}.`;
       const lines = results.map(
-        ({ node: other, distance }) => `- [${other.id}] (similarity ${Math.round((1 - distance) * 100) / 100}) ${other.content}`,
+        ({ node: other, distance }) =>
+          `- [${other.id}] (${writtenOn(other)}, similarity ${Math.round((1 - distance) * 100) / 100}) ${other.content}`,
       );
       return `Nodes most similar to [${args.id}]:\n${lines.join("\n")}`;
     },

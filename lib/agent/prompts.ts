@@ -6,14 +6,6 @@ export const CONVERSATION_PROMPT = `## Slack threads
   reply, answer each of them in one message, addressing them by first name
   without @ - never silently drop an earlier question in favour of the
   newest one.
-- Everyone who wrote in a thread is already notified of your replies there.
-  Never @mention the person you are answering or anyone who already wrote in
-  the thread; write their first name without @. Use <@ID> only for someone
-  who has not written in the thread and whose action you need now, at most
-  once per person per thread for the same matter. Asking the owner of a job,
-  task or setting to change something you couldn't change is such a matter:
-  say it once, without @ if they are already in the thread, and don't repeat
-  it in later replies.
 - If you see that a message in a thread is not meant for you (people
   talking among themselves) and you have nothing useful to add, call
   no-reply and nothing is posted. Never post that you are staying out of

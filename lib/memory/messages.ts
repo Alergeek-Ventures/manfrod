@@ -1,8 +1,8 @@
-import { and, asc, desc, eq, gte, inArray, isNull, lt, max } from "drizzle-orm";
+import { and, asc, desc, eq, gte, inArray, isNull, like, lt, max } from "drizzle-orm";
 import { db, tables } from "../db/index.ts";
 import type { Conversation, Message } from "../db/schema.ts";
 
-const { messages, conversations } = tables;
+const { messages, conversations, sentDms } = tables;
 
 export interface MessageAttrs {
   role: "user" | "assistant";
@@ -53,14 +53,38 @@ export async function pendingAuthorsForSession(sessionKey: string): Promise<stri
   return rows.map((row) => row.userId);
 }
 
-export async function lastAssistantMessageBefore(sessionKey: string, before: Date): Promise<string | null> {
+export interface PriorMessage {
+  content: string;
+  at: Date;
+}
+
+export const newestPrior = (...candidates: (PriorMessage | null)[]): PriorMessage | null =>
+  candidates.reduce<PriorMessage | null>(
+    (newest, candidate) => (candidate && (!newest || candidate.at > newest.at) ? candidate : newest),
+    null,
+  );
+
+export async function lastAssistantMessageBefore(sessionKeyPattern: string, before: Date): Promise<PriorMessage | null> {
+  const session = sessionKeyPattern.endsWith("%")
+    ? like(messages.sessionKey, sessionKeyPattern)
+    : eq(messages.sessionKey, sessionKeyPattern);
   const [row] = await db
-    .select({ content: messages.content })
+    .select({ content: messages.content, at: messages.receivedAt })
     .from(messages)
-    .where(and(eq(messages.sessionKey, sessionKey), eq(messages.role, "assistant"), lt(messages.receivedAt, before)))
+    .where(and(session, eq(messages.role, "assistant"), lt(messages.receivedAt, before)))
     .orderBy(desc(messages.receivedAt))
     .limit(1);
-  return row?.content ?? null;
+  return row ?? null;
+}
+
+export async function lastSentDmBefore(channelId: string, before: Date, messageTs?: string): Promise<PriorMessage | null> {
+  const [row] = await db
+    .select({ content: sentDms.text, at: sentDms.insertedAt })
+    .from(sentDms)
+    .where(and(eq(sentDms.channelId, channelId), lt(sentDms.insertedAt, before), messageTs ? eq(sentDms.messageTs, messageTs) : undefined))
+    .orderBy(desc(sentDms.insertedAt))
+    .limit(1);
+  return row ?? null;
 }
 
 function windowStart(windowHours: number | null): Date | null {

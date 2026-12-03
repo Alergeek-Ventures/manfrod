@@ -27,7 +27,7 @@ describe("noteProjectId", () => {
 describe("replyContext", () => {
   it("shows Manfrod's last message so a short reply can be read with it", () => {
     expect(replyContext("Codex i Claude, czy tylko jedno?")).toBe(
-      'Manfrod\'s last message before this one in the conversation: "Codex i Claude, czy tylko jedno?"\n',
+      'Manfrod\'s latest message before this one, for context (the message may answer it or be about something else): "Codex i Claude, czy tylko jedno?"\n',
     );
     expect(replyContext(undefined)).toBe("");
   });

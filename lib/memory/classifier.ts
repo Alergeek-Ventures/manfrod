@@ -20,7 +20,7 @@ import { embedQuery } from "../voyage.ts";
 import { clientIdForProject, ensureMembership, getActiveMapping, isPrivate, privateLevel } from "./access.ts";
 import { detect, ensureMapping } from "./channel-detector.ts";
 import { createLink, createNode, deleteLinkAs, deleteNodeAs, escalateNoteAccess } from "./nodes.ts";
-import { lastAssistantMessageBefore } from "./messages.ts";
+import { lastAssistantMessageBefore, lastSentDmBefore, newestPrior } from "./messages.ts";
 import { listProjects } from "./projects.ts";
 import {
   deleteConfirmation,
@@ -90,13 +90,19 @@ async function assistantMessagesRepliedTo(
   channelId: string,
   threadTs: string | null,
 ): Promise<Map<string, string>> {
-  if (!threadTs) return new Map();
-  const sessionKey = `${channelId}:${threadTs}`;
+  const dm = channelId.startsWith("D");
+  if (!threadTs && !dm) return new Map();
   const entries = await Promise.all(
     messages.map(async (message) => {
       const sentAt = new Date(Number(message.ts) * 1000);
-      const previous = Number.isNaN(sentAt.getTime()) ? null : await lastAssistantMessageBefore(sessionKey, sentAt);
-      return [message.ts, previous] as const;
+      if (Number.isNaN(sentAt.getTime())) return [message.ts, null] as const;
+      const previous = threadTs
+        ? newestPrior(
+            await lastAssistantMessageBefore(`${channelId}:${threadTs}`, sentAt),
+            dm ? await lastSentDmBefore(channelId, sentAt, threadTs) : null,
+          )
+        : newestPrior(await lastAssistantMessageBefore(`${channelId}:%`, sentAt), await lastSentDmBefore(channelId, sentAt));
+      return [message.ts, previous?.content ?? null] as const;
     }),
   );
   return new Map(entries.filter((entry): entry is readonly [string, string] => entry[1] !== null));
@@ -757,7 +763,7 @@ const REPLY_CONTEXT_LIMIT = 600;
 export function replyContext(assistantMessage: string | undefined): string {
   if (!assistantMessage) return "";
   const text = assistantMessage.length > REPLY_CONTEXT_LIMIT ? `${assistantMessage.slice(0, REPLY_CONTEXT_LIMIT)}…` : assistantMessage;
-  return `Manfrod's last message before this one in the conversation: "${text}"\n`;
+  return `Manfrod's latest message before this one, for context (the message may answer it or be about something else): "${text}"\n`;
 }
 
 export function parseBulkResponse(raw: string): { ok: true; results: Result[] } | { ok: false; error: string } {

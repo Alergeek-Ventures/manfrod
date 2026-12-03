@@ -1,7 +1,6 @@
 import { z } from "zod";
-import { getUser } from "../../lib/accounts.ts";
-import { getRecurringReminder, getRecurringReminderById, updateRecurringReminder } from "../../lib/memory/reminders.ts";
-import { formatErrors } from "../lib/reminders.ts";
+import { getRecurringReminder, updateRecurringReminder } from "../../lib/memory/reminders.ts";
+import { formatErrors, reminderNotFound } from "../lib/reminders.ts";
 import { defineManfrodTool } from "../lib/define-tool.ts";
 
 export default defineManfrodTool({
@@ -17,7 +16,7 @@ export default defineManfrodTool({
   }),
   async execute({ id, ...rest }, ctx) {
     const reminder = await getRecurringReminder(ctx.userId, id);
-    if (!reminder) return notOwnedMessage(id);
+    if (!reminder) return reminderNotFound(id);
     const attrs = Object.fromEntries(Object.entries(rest).filter(([, value]) => value !== undefined && value !== null));
     try {
       const updated = await updateRecurringReminder(ctx.userId, reminder, attrs);
@@ -27,10 +26,3 @@ export default defineManfrodTool({
     }
   },
 });
-
-async function notOwnedMessage(id: string): Promise<string> {
-  const other = await getRecurringReminderById(id);
-  if (!other) return `Recurring reminder not found: ${id}`;
-  const owner = (await getUser(other.userId))?.name ?? "another person";
-  return `Recurring reminder '${other.name}' belongs to ${owner}, and only its owner can change it, from any conversation with you. Say so once, without asking them to fix it again in later replies.`;
-}
