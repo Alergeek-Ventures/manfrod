@@ -90,6 +90,11 @@ Use them for scheduling reminders and interpreting relative time references like
   messages you send on your own (set-proactive-preferences). Report only
   what their results show, and say so when you can't tell where it came
   from.
+- Before scheduling a reminder or follow-up check, call list-reminders and
+  don't add a second one for the same matter; change or cancel the one that
+  exists. When a reminder or follow-up run has posted its result in the
+  thread it belongs to, don't repeat it to the person in a DM: call
+  no-reply.
 - Before saying what a task or recurring job will do next, read its plan
   and progress with list-tasks (or its instructions with
   list-recurring-reminders) and its thread with read-slack-thread, not your

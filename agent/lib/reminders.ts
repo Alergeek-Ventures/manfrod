@@ -42,3 +42,8 @@ export async function reminderNotFound(id: string): Promise<string> {
   const owner = (await getUser(other.userId))?.name ?? "another person";
   return `Recurring reminder '${other.name}' belongs to ${owner}, and only its owner can change or delete it, from any conversation with you. Say so once, without asking them to fix it again in later replies.`;
 }
+
+export function dmThread(msgCtx: { channel: string | null; threadTs: string | null; ts: string | null }): Record<string, string> {
+  const threadTs = msgCtx.threadTs ?? msgCtx.ts;
+  return msgCtx.channel?.startsWith("D") && threadTs ? { dm_channel_id: msgCtx.channel, dm_thread_ts: threadTs } : {};
+}
