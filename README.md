@@ -1,11 +1,11 @@
-# Manfrod
+# 🤖 Manfrod
 
 Slack AI agent with a memory graph, skills and integrations. TypeScript on
 [eve](https://eve.dev) + Next.js, Inngest for background jobs, Drizzle on
 Postgres (ParadeDB). Architecture and the Phoenix → TypeScript mapping are in
 [`docs/port-plan.md`](docs/port-plan.md).
 
-## Development
+## 🛠️ Development
 
 ```sh
 docker compose -f deployment/local/compose.yml up -d   # ParadeDB + Inngest dev server
@@ -23,7 +23,7 @@ not registered, so a local instance never messages people on its own.
 Event-driven work (reminders you set while testing, memory extraction) still
 runs. Use `DISABLE_CRONS=0 pnpm dev` to turn crons on.
 
-### Testing on Slack locally
+### 💬 Testing on Slack locally
 
 `pnpm dev:slack` runs eve dev on :4274, Next on :35233 and a Socket Mode
 bridge that uses `SLACK_APP_TOKEN` to forward events, interactivity and slash
@@ -32,7 +32,7 @@ Use a separate dev Slack app: Socket Mode spreads events across every open
 connection of an app, so pointing it at the production app's token steals
 production traffic.
 
-## Environment
+## 🌍 Environment
 
 Commands run through `scripts/with-env.mjs`, which loads shared values from
 Infisical `dev` at `/app` and then applies local overrides from
@@ -45,7 +45,7 @@ touch .env.worktree
 
 To work offline, skip Infisical with `AV_SKIP_INFISICAL=1`.
 
-## Scripts
+## 📜 Scripts
 
 | Command | What it does |
 | --- | --- |
@@ -58,7 +58,7 @@ To work offline, skip Infisical with `AV_SKIP_INFISICAL=1`.
 | `pnpm slack:export [n]` | Export recent Slack messages to `eval/slack_raw.json` |
 | `pnpm eval:memory [--dry-run] [--scope kind]` | Memory classification eval against `eval/dataset.json` |
 
-## Sign-in
+## 🔐 Sign-in
 
 Web sign-in uses [Better Auth](https://better-auth.com) with Google (Workspace
 domain `alergeek.ventures`, sign-up disabled: only people who already exist as
@@ -68,7 +68,7 @@ it the secret is derived from `ENCRYPTION_KEY`. Google tokens (also used
 for Calendar) live in the `account` table; migration `0005` copied them over
 from `google_identities`.
 
-## Linear
+## 📐 Linear
 
 Manfrod talks to Linear as an OAuth app installed with `actor=app`, so issues and
 comments it creates show up as Manfrod (on behalf of the Slack user who asked).
@@ -82,7 +82,7 @@ chosen team. Installing also switches existing API-key connections whose team
 the app can see over to the app. *Admin → Access → Linear* lists every
 installed workspace.
 
-## Gmail
+## 📧 Gmail
 
 Gmail is an optional built-in MCP integration (Google's Gmail MCP server,
 Developer Preview: read threads and labels, create drafts, no sending). It stays
@@ -95,7 +95,7 @@ Integrations only when `GMAIL_MCP_ENABLED=true` and `GOOGLE_MCP_CLIENT_ID` and
 checked and the redirect URI `https://<host>/mcp/gmail/callback`. Keep the
 consent screen *Internal* so refresh tokens do not expire after a week.
 
-## Agent secrets
+## 🔑 Agent secrets
 
 Admins manage secrets in the web app (Admin → Secrets). Values are encrypted
 with the vault key (`ENCRYPTION_KEY`) and never shown again. Skills and
@@ -105,7 +105,7 @@ runs, and tool results have the value swapped back to the placeholder. Tools
 that store or publish text (notes, souls, reminders, holiday plans) keep
 placeholders as-is, so a secret never lands in memory or in Slack.
 
-## Slack app configuration
+## ⚙️ Slack app configuration
 
 In [api.slack.com/apps](https://api.slack.com/apps) → your app:
 
@@ -126,7 +126,7 @@ Everything degrades rather than breaks if a piece is missing: without
 stream; if `chat.startStream` fails the answer is posted as one message.
 `SLACK_STREAMING=false` turns streaming off.
 
-## Deployment
+## 🚀 Deployment
 
 Production runs on Coolify as three separate resources: a ParadeDB database
 (with scheduled backups to S3), Inngest, and the app built from `Dockerfile`
