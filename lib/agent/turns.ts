@@ -30,14 +30,18 @@ export function endTurn(sessionId: string): void {
   turns.delete(sessionId);
 }
 
-const authorsBySession = new Map<string, string>();
+const authorsBySession = new Map<string, { userId: string; proactive: boolean }>();
 
-export function setActiveAuthor(sessionKey: string, userId: string): void {
-  authorsBySession.set(sessionKey, userId);
+export function setActiveAuthor(sessionKey: string, userId: string, proactive = false): void {
+  authorsBySession.set(sessionKey, { userId, proactive });
 }
 
 export function activeAuthor(sessionKey: string): string | undefined {
-  return authorsBySession.get(sessionKey);
+  return authorsBySession.get(sessionKey)?.userId;
+}
+
+export function isProactiveTurnActive(sessionKey: string): boolean {
+  return authorsBySession.get(sessionKey)?.proactive ?? false;
 }
 
 export function clearActiveAuthor(sessionKey: string): void {

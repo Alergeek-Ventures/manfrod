@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { createRecurringReminder } from "../../lib/memory/reminders.ts";
-import { formatErrors } from "../lib/reminders.ts";
+import { formatErrors, frequentScheduleNote } from "../lib/reminders.ts";
 import { defineManfrodTool } from "../lib/define-tool.ts";
 
 export default defineManfrodTool({
@@ -12,7 +12,7 @@ export default defineManfrodTool({
     cron: z
       .string()
       .describe(
-        "Cron expression (5 fields: minute hour day-of-month month day-of-week). Must not fire more often than every 30 minutes. Examples: '0 8 * * *' (daily at 8:00), '0 9 * * 1' (Mondays at 9:00)",
+        "Cron expression (5 fields: minute hour day-of-month month day-of-week). Must not fire more often than once an hour; prefer daily or weekly. Examples: '0 8 * * *' (daily at 8:00), '0 9 * * 1' (Mondays at 9:00)",
       ),
     instructions: z
       .string()
@@ -29,7 +29,7 @@ export default defineManfrodTool({
         instructions: args.instructions,
         timezone: args.timezone ?? "Europe/Warsaw",
       });
-      return `Created recurring reminder '${reminder.name}' with cron '${reminder.cron}' (${reminder.timezone}).`;
+      return `Created recurring reminder '${reminder.name}' with cron '${reminder.cron}' (${reminder.timezone}).${frequentScheduleNote(reminder.cron, reminder.timezone)}`;
     } catch (error) {
       return `Failed to create recurring reminder: ${formatErrors(error)}`;
     }

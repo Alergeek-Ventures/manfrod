@@ -10,13 +10,17 @@ const reminders = vi.hoisted(() => ({
   ),
   getRecurringReminderById: vi.fn(async (id: string) => store.reminders.find((r) => r.id === id) ?? null),
   listRecurringReminders: vi.fn(async (userId: string) => store.reminders.filter((r) => r.userId === userId)),
-  updateRecurringReminder: vi.fn(async (_userId: string, reminder: { name: string }) => reminder),
+  updateRecurringReminder: vi.fn(async (_userId: string, reminder: object, attrs: object) => ({ ...reminder, ...attrs })),
+  createRecurringReminder: vi.fn(async (userId: string, attrs: object) => ({ id: "new", userId, timezone: "Europe/Warsaw", ...attrs })),
   deleteRecurringReminder: vi.fn(
     async (userId: string, id: string) => store.reminders.find((r) => r.id === id && r.userId === userId) ?? null,
   ),
 }));
 
-vi.mock("../../lib/memory/reminders.ts", () => reminders);
+vi.mock("../../lib/memory/reminders.ts", async (importOriginal) => ({
+  ...reminders,
+  maxRunsPerDay: (await importOriginal<typeof import("../../lib/memory/reminders.ts")>()).maxRunsPerDay,
+}));
 vi.mock("../../lib/accounts.ts", () => ({
   getUser: async (id: string) => (id === "franek" ? { id, name: "Franciszek Madej" } : null),
 }));
@@ -26,6 +30,7 @@ vi.mock("../../lib/secrets.ts", () => ({
 
 type Tool = { execute: (input: unknown, ctx: unknown) => Promise<string> };
 const update = (await import("../../agent/tools/update-recurring-reminder.ts")).default as unknown as Tool;
+const create = (await import("../../agent/tools/create-recurring-reminder.ts")).default as unknown as Tool;
 const list = (await import("../../agent/tools/list-recurring-reminders.ts")).default as unknown as Tool;
 const remove = (await import("../../agent/tools/delete-recurring-reminder.ts")).default as unknown as Tool;
 
@@ -62,7 +67,7 @@ beforeEach(() => {
 
 describe("update-recurring-reminder", () => {
   it("lets the owner update their reminder", async () => {
-    expect(await update.execute({ id: FRANEK_JOB, cron: "0 9 * * 1-5" }, ctx("franek"))).toBe("Updated recurring reminder 'ai_report'");
+    expect(await update.execute({ id: FRANEK_JOB, cron: "0 9 * * 1-5" }, ctx("franek"))).toBe("Updated recurring reminder 'ai_report'.");
     expect(reminders.updateRecurringReminder).toHaveBeenCalledOnce();
   });
 
@@ -71,6 +76,17 @@ describe("update-recurring-reminder", () => {
     expect(result).toContain("belongs to Franciszek Madej");
     expect(result).toContain("only its owner can change or delete it");
     expect(reminders.updateRecurringReminder).not.toHaveBeenCalled();
+  });
+
+  it("tells the model that a schedule firing many times a day must end silent runs with no-reply", async () => {
+    const result = await update.execute({ id: FRANEK_JOB, cron: "0 8-20 * * *" }, ctx("franek"));
+    expect(result).toContain("Updated recurring reminder 'ai_report'.");
+    expect(result).toContain("up to 13 times a day");
+    expect(result).toContain("no-reply");
+  });
+
+  it("adds no note to a daily schedule", async () => {
+    expect(await update.execute({ id: FRANEK_JOB, instructions: "y" }, ctx("franek"))).toBe("Updated recurring reminder 'ai_report'.");
   });
 
   it("still says not found for an unknown reminder", async () => {
@@ -94,5 +110,20 @@ describe("delete-recurring-reminder", () => {
 
   it("deletes the caller's own reminder", async () => {
     expect(await remove.execute({ id: FRANEK_JOB }, ctx("franek"))).toContain("Deleted recurring reminder 'ai_report'");
+  });
+});
+
+describe("create-recurring-reminder", () => {
+  it("notes a frequent schedule and stays quiet about a daily one", async () => {
+    const frequent = await create.execute({ name: "usage", cron: "0 9-17 * * 1-5", instructions: "x" }, ctx("franek"));
+    expect(frequent).toContain("up to 9 times a day");
+    expect(frequent).toContain("no-reply");
+    const daily = await create.execute({ name: "brief", cron: "0 8 * * *", instructions: "x" }, ctx("franek"));
+    expect(daily).toBe("Created recurring reminder 'brief' with cron '0 8 * * *' (Europe/Warsaw).");
+  });
+
+  it("returns the validation error for a schedule faster than hourly", async () => {
+    reminders.createRecurringReminder.mockRejectedValueOnce(new Error("cron: runs more often than once an hour"));
+    expect(await create.execute({ name: "spam", cron: "*/30 * * * *", instructions: "x" }, ctx("franek"))).toContain("once an hour");
   });
 });

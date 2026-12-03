@@ -25,7 +25,11 @@ interface AuthLike {
 }
 
 interface SessionLike {
-  readonly session: { readonly auth: { readonly current: AuthLike | null; readonly initiator: AuthLike | null } };
+  readonly session: {
+    readonly id?: string;
+    readonly turn?: { readonly id: string };
+    readonly auth: { readonly current: AuthLike | null; readonly initiator: AuthLike | null };
+  };
 }
 
 const str = (attributes: Attributes, key: string): string | null => {
@@ -61,6 +65,38 @@ export function toolCtxFromAuth(auth: AuthLike | null): ToolCtx {
     capabilityRequestId: str(attributes, "capabilityRequestId"),
   };
 }
+
+export const PROACTIVE_ATTRIBUTES = {
+  flag: "proactive",
+  key: "proactiveKey",
+  titleSource: "proactiveTitleSource",
+  titleInOwnLanguage: "proactiveTitleOwnLanguage",
+  uncapped: "proactiveUncapped",
+} as const;
+
+export interface ProactiveRun {
+  key: string | null;
+  titleSource: string | null;
+  titleInOwnLanguage: boolean;
+  capped: boolean;
+}
+
+export function proactiveRunFromAuth(auth: AuthLike | null): ProactiveRun | null {
+  const attributes: Attributes = auth?.attributes ?? {};
+  if (str(attributes, PROACTIVE_ATTRIBUTES.flag) === null) return null;
+  return {
+    key: str(attributes, PROACTIVE_ATTRIBUTES.key),
+    titleSource: str(attributes, PROACTIVE_ATTRIBUTES.titleSource),
+    titleInOwnLanguage: str(attributes, PROACTIVE_ATTRIBUTES.titleInOwnLanguage) !== null,
+    capped: str(attributes, PROACTIVE_ATTRIBUTES.uncapped) === null,
+  };
+}
+
+export function proactiveRun(ctx: SessionLike): ProactiveRun | null {
+  return proactiveRunFromAuth(ctx.session.auth.current ?? ctx.session.auth.initiator);
+}
+
+export const runIdOf = (ctx: SessionLike) => `${ctx.session.id ?? ""}:${ctx.session.turn?.id ?? ""}`;
 
 export const isBackgroundKind = (kind: string) => ["skill_channel", "skill_user", "self_review"].includes(kind);
 

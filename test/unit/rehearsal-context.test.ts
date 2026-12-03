@@ -100,9 +100,17 @@ describe("rehearsal system prompt", () => {
     expect(prompt).toContain("User: Ala");
   });
 
-  it("keeps ordinary turns without a thread unchanged", async () => {
-    await promptFor("slack", { channelId: "CCLIENT" });
-    expect(seen.languageChannels).toEqual([null]);
+  it("gives a scheduled DM run with no thread yet its DM context, soul and language", async () => {
+    const prompt = await promptFor("trigger", { channelId: "D123", proactive: "1" });
+    expect(seen.languageChannels).toEqual(["D123"]);
+    expect(seen.githubChannels).toEqual(["D123"]);
+    expect(seen.souls).toBe(1);
+    expect(prompt).toContain("This is a private direct message (DM) with this person");
+  });
+
+  it("takes the channel from the thread when the turn has one", async () => {
+    await promptFor("slack", { channelId: "D123", threadTs: "1.1" });
+    expect(seen.languageChannels).toEqual(["D123"]);
   });
 });
 

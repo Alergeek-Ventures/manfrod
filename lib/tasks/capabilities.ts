@@ -42,7 +42,7 @@ async function setStatus(id: string, status: CapabilityRequest["status"], extra:
 async function approvalPlace(
   requester: User,
   channelId: string,
-  threadTs: string,
+  threadTs: string | null,
 ): Promise<{ channel: string; threadTs: string | null } | null> {
   if (!channelId.startsWith("D") || isAdmin(requester)) return { channel: channelId, threadTs };
   const adminChannel = config.selfReviewChannelId;
@@ -59,8 +59,8 @@ export async function requestCapability(input: {
   approveLabel: string;
   rejectLabel: string;
   channelId: string;
-  threadTs: string;
-}): Promise<{ ok: true; request: CapabilityRequest; elsewhere: boolean } | { ok: false; error: string }> {
+  threadTs: string | null;
+}): Promise<{ ok: true; request: CapabilityRequest & { threadTs: string }; elsewhere: boolean } | { ok: false; error: string }> {
   const place = await approvalPlace(input.requester, input.channelId, input.threadTs);
   if (!place) return { ok: false, error: "This conversation has no admin to approve it and no admin channel is configured." };
   const [request] = await db

@@ -11,7 +11,7 @@ export default defineManfrodTool({
     elements: z.array(z.union([cardElementSchema, z.unknown()])).describe("Card elements in display order"),
   }),
   async execute({ elements }, ctx, runtime) {
-    const refusal = cardRefusal(ctx.kind);
+    const refusal = cardRefusal(ctx.kind, ctx.msgCtx);
     if (refusal) return refusal;
     const outcome = await showCard(runtime.callId, elements, ctx);
     return describeCardOutcome(outcome);

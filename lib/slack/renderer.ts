@@ -1,10 +1,30 @@
-import { defineSlackRenderer, type SlackEventContext } from "eve/channels/slack";
+import { defineSlackRenderer, slackContinuationToken, type SlackEventContext } from "eve/channels/slack";
 import { channelLanguage, type LanguageCode } from "../agent-settings.ts";
 import { planTitle, threadTitle } from "../agent/titles.ts";
 import { logger } from "../log.ts";
-import { isUntitledProactiveThread, markProactiveThreadTitled } from "../proactive.ts";
-import { isBackgroundKind, TASK_KIND, toolCtx, turnThread, type ToolCtx } from "../agent/context.ts";
-import { deleteMessage, post, setTitle, type SlackBody } from "./api.ts";
+import { recordProactiveReply } from "../agent/assistant-message.ts";
+import {
+  isBackgroundKind,
+  proactiveRun,
+  runIdOf,
+  TASK_KIND,
+  toolCtx,
+  turnThread,
+  type ProactiveRun,
+  type ToolCtx,
+} from "../agent/context.ts";
+import { clearActiveAuthor, setActiveAuthor } from "../agent/turns.ts";
+import {
+  discardProactiveThread,
+  isUntitledProactiveThread,
+  markProactiveThreadTitled,
+  openProactiveThread,
+  runThread,
+  touchProactiveThread,
+} from "../proactive.ts";
+import { bindRunRecords } from "../proactive-bindings.ts";
+import { claimProactivePost, releaseProactivePost } from "../proactive-limits.ts";
+import { post, setTitle, type SlackBody } from "./api.ts";
 import { feedbackBlock, feedbackChunk } from "./feedback.ts";
 import { fromMarkdown, toBlocks } from "./mrkdwn.ts";
 import { lastUserContent } from "./routing.ts";
@@ -23,10 +43,12 @@ const PROVISIONAL_PLAN_TITLES: Record<LanguageCode, string> = {
 const MARKDOWN_BLOCK_LIMIT = 11_900;
 const DETAILS_LIMIT = 120;
 const NO_REPLY_TOOL = "no-reply";
+const PLAIN_TEXT_LIMIT = 39_000;
+
+type RendererState = SlackEventContext["state"] & { proactiveTurn?: boolean };
 
 const titled = shared("titledThreads", () => new TtlMap<string, true>(24 * 60 * 60 * 1000));
 const plannedTurns = shared("plannedTurns", () => new TtlMap<string, true>(60 * 60 * 1000));
-const repliedTurns = shared("repliedTurns", () => new TtlMap<string, true>(60 * 60 * 1000));
 const taskTitles = shared("planTaskTitles", () => new TtlMap<string, string>(60 * 60 * 1000));
 
 interface Where {
@@ -93,7 +115,12 @@ function streamFor(where: Where, channel: SlackEventContext) {
   return ensureStream(where.channel, where.threadTs, target);
 }
 
-async function postReply(where: Where, content: string, withFeedback: boolean) {
+async function postReply(where: Where, content: string, withFeedback: boolean): Promise<void> {
+  const error = await tryPostReply(where, content, withFeedback);
+  if (error) throw new Error(`chat.postMessage failed: ${error}`);
+}
+
+async function tryPostReply(where: Where, content: string, withFeedback: boolean): Promise<string | null> {
   const { text, blocks } = toBlocks(content);
   const body: SlackBody = { channel: where.channel, text };
   if (where.threadTs) body.thread_ts = where.threadTs;
@@ -104,7 +131,7 @@ async function postReply(where: Where, content: string, withFeedback: boolean) {
       : bodyBlocks;
   }
   const result = await post("chat.postMessage", body);
-  if (!result.ok) throw new Error(`chat.postMessage failed: ${result.error}`);
+  return result.ok ? null : result.error;
 }
 
 async function titleThreads(where: Where, content: string) {
@@ -157,10 +184,91 @@ async function deliverFinal(where: Where, rawContent: string) {
   await titleThreads(where, content);
 }
 
+async function postProactive(where: Where, threadTs: string, content: string): Promise<boolean> {
+  if (!isBackgroundKind(where.tool.kind)) {
+    const at: Where = { ...where, threadTs, tool: { ...where.tool, sessionKey: `${where.channel}:${threadTs}` } };
+    const error = await tryPostReply(at, content, true);
+    if (error === null) return true;
+    log.warn(`Slack ActivityHandler could not post a ${where.tool.kind} reply in ${where.channel} (${error}), retrying as plain text`);
+  }
+  const text = fromMarkdown(content);
+  const result = await post("chat.postMessage", {
+    channel: where.channel,
+    thread_ts: threadTs,
+    text: text.length > PLAIN_TEXT_LIMIT ? `${text.slice(0, PLAIN_TEXT_LIMIT - 1)}…` : text,
+  });
+  if (!result.ok) log.error(`Slack ActivityHandler failed to post a ${where.tool.kind} reply in ${where.channel}: ${result.error}`);
+  return result.ok;
+}
+
+function adoptThread(channel: SlackEventContext, at: Where, threadTs: string) {
+  if (channel.state.threadTs === threadTs) return;
+  channel.state.threadTs = threadTs;
+  channel.continuation?.alias(slackContinuationToken(at.channel, threadTs));
+  setActiveAuthor(`${at.channel}:${threadTs}`, at.tool.userId, true);
+}
+
+async function adoptRunThread(channel: SlackEventContext, ctx: Parameters<typeof runIdOf>[0], at: Where | null) {
+  const run = proactiveRun(ctx);
+  if (!at || at.threadTs || !run) return;
+  const runId = runIdOf(ctx);
+  const threadTs = await runThread(runId);
+  if (!threadTs) return;
+  adoptThread(channel, at, threadTs);
+  await bindRunRecords(runId, run.key, at.channel, threadTs);
+}
+
+async function finishProactiveReply(at: Where & { threadTs: string }, run: ProactiveRun, runId: string, content: string) {
+  await bindRunRecords(runId, run.key, at.channel, at.threadTs);
+  await touchProactiveThread(at.channel, at.threadTs);
+  await recordProactiveReply(at.tool, `${at.channel}:${at.threadTs}`, content);
+  await titleThreads(at, content);
+}
+
+async function deliverProactiveReply(
+  where: Where,
+  channel: SlackEventContext,
+  ctx: Parameters<typeof runIdOf>[0],
+  run: ProactiveRun,
+  content: string,
+) {
+  if (content.trim() === "") return;
+  const runId = runIdOf(ctx);
+  const claim = run.capped ? await claimProactivePost({ channelId: where.channel, key: run.key, kind: where.tool.kind, runId }) : null;
+  if (run.capped && !claim) return;
+  const existing = where.threadTs ?? (await runThread(runId));
+  if (existing && (await postProactive(where, existing, content))) {
+    adoptThread(channel, where, existing);
+    await finishProactiveReply({ ...where, threadTs: existing }, run, runId, content);
+    return;
+  }
+  const opened = await openProactiveThread(where.channel, run, content, runId);
+  if (!opened.ok) {
+    await releaseProactivePost(claim);
+    log.error(`Slack ActivityHandler failed to open a ${where.tool.kind} thread in ${where.channel}: ${opened.error}`);
+    return;
+  }
+  if (!(await postProactive(where, opened.threadTs, content))) {
+    await discardProactiveThread(where.channel, opened.threadTs);
+    await releaseProactivePost(claim);
+    log.error(`Slack ActivityHandler dropped a ${where.tool.kind} reply in ${where.channel} and removed its empty thread`);
+    return;
+  }
+  adoptThread(channel, where, opened.threadTs);
+  await finishProactiveReply({ ...where, threadTs: opened.threadTs }, run, runId, content);
+}
+
+function releaseProactiveAuthor(at: Where | null, ctx: Parameters<typeof proactiveRun>[0]) {
+  if (at?.threadTs && !at.tool.sessionKey && proactiveRun(ctx)) clearActiveAuthor(`${at.channel}:${at.threadTs}`);
+}
+
 export const manfrodRenderer = defineSlackRenderer({
   received() {},
   events: {
     async "turn.started"(_event, channel, ctx, next) {
+      const proactive = proactiveRun(ctx) !== null;
+      (channel.state as RendererState).proactiveTurn = proactive;
+      if (proactive) return;
       const at = where(channel, ctx);
       if (!at?.threadTs || streaming(at)) return;
       if (await isUntitledProactiveThread(at.channel, at.threadTs)) return;
@@ -168,24 +276,24 @@ export const manfrodRenderer = defineSlackRenderer({
     },
 
     async "step.started"(_event, channel, ctx, next) {
-      if (!streaming(where(channel, ctx))) await next();
+      if (!proactiveRun(ctx) && !streaming(where(channel, ctx))) await next();
     },
 
     async "reasoning.appended"(_event, channel, ctx, next) {
-      if (!streaming(where(channel, ctx))) await next();
+      if (!proactiveRun(ctx) && !streaming(where(channel, ctx))) await next();
     },
 
     async "reasoning.completed"(_event, channel, ctx, next) {
-      if (!streaming(where(channel, ctx))) await next();
+      if (!proactiveRun(ctx) && !streaming(where(channel, ctx))) await next();
     },
 
     async "action.partial"(_event, channel, ctx, next) {
-      if (!streaming(where(channel, ctx))) await next();
+      if (!proactiveRun(ctx) && !streaming(where(channel, ctx))) await next();
     },
 
     async "message.appended"(event, channel, ctx, next) {
       const at = where(channel, ctx);
-      if (!at || at.tool.kind === TASK_KIND) return;
+      if (!at || at.tool.kind === TASK_KIND || proactiveRun(ctx)) return;
       const stream = at.tool.kind === "skill_channel" ? null : streamFor(at, channel);
       if (stream) stream.text(event.messageDelta);
       else await next();
@@ -194,7 +302,7 @@ export const manfrodRenderer = defineSlackRenderer({
     async "actions.requested"(event, channel, ctx, next) {
       const at = where(channel, ctx);
       const actions = event.actions.filter((action) => !isNoReply(action));
-      if (!at || actions.length === 0) return;
+      if (!at || actions.length === 0 || proactiveRun(ctx)) return;
       const stream = streamFor(at, channel);
       if (!stream) {
         await next({ ...event, actions });
@@ -231,6 +339,10 @@ export const manfrodRenderer = defineSlackRenderer({
     },
 
     async "action.result"(event, channel, ctx, next) {
+      if (proactiveRun(ctx)) {
+        await adoptRunThread(channel, ctx, where(channel, ctx));
+        return;
+      }
       const at = where(channel, ctx);
       const result = event.result;
       if (!at?.threadTs || !streaming(at)) {
@@ -254,32 +366,49 @@ export const manfrodRenderer = defineSlackRenderer({
 
     async "message.completed"(event, channel, ctx, next) {
       const at = where(channel, ctx);
+      const run = proactiveRun(ctx);
       if (event.finishReason === "tool-calls") {
-        if (!streaming(at)) await next();
+        if (!run && !streaming(at)) await next();
         return;
       }
       if (!at) return;
-      if (at.tool.kind === TASK_KIND) {
+      if (at.tool.kind === TASK_KIND && !run) {
         log.info(`Slack ActivityHandler kept the final reply of task ${at.tool.taskId ?? "?"} out of Slack`);
         return;
       }
-      repliedTurns.set(`${ctx.session.id}:${event.turnId}`, true);
-      await deliverFinal(at, event.message ?? "");
+      if (run)
+        await deliverProactiveReply(at, channel, ctx, run, event.message ?? "").catch((error) =>
+          log.error(`Slack ActivityHandler failed to deliver a ${at.tool.kind} reply in ${at.channel}: ${(error as Error).message}`, error),
+        );
+      else await deliverFinal(at, event.message ?? "");
     },
 
-    async "turn.completed"(event, channel, ctx, next) {
+    async "turn.completed"(_event, channel, ctx, next) {
+      if (proactiveRun(ctx)) await adoptRunThread(channel, ctx, where(channel, ctx));
       const at = where(channel, ctx);
-      if (at?.threadTs) {
-        await getStream(at.channel, at.threadTs)?.discard();
-        const replied = repliedTurns.has(`${ctx.session.id}:${event.turnId}`);
-        if (!replied && at.tool.kind === "skill_user") await deleteMessage(at.channel, at.threadTs);
+      if (at?.threadTs) await getStream(at.channel, at.threadTs)?.discard();
+      releaseProactiveAuthor(at, ctx);
+      await next();
+    },
+
+    async "turn.failed"(event, channel, ctx, next) {
+      const at = where(channel, ctx);
+      if (at?.threadTs) await getStream(at.channel, at.threadTs)?.abort();
+      releaseProactiveAuthor(at, ctx);
+      if (proactiveRun(ctx)) {
+        log.warn(
+          `Slack ActivityHandler kept a failed ${at?.tool.kind ?? "proactive"} run out of ${at?.channel ?? "Slack"}: ${event.message}`,
+        );
+        return;
       }
       await next();
     },
 
-    async "turn.failed"(_event, channel, ctx, next) {
-      const at = where(channel, ctx);
-      if (at?.threadTs) await getStream(at.channel, at.threadTs)?.abort();
+    async "session.failed"(_event, channel, next) {
+      if ((channel.state as RendererState).proactiveTurn) {
+        log.warn(`Slack ActivityHandler kept a failed session of a run Manfrod started out of ${channel.state.channelId ?? "Slack"}`);
+        return;
+      }
       await next();
     },
 

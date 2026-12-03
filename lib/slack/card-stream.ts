@@ -1,4 +1,4 @@
-import { TASK_KIND, turnThread, type ToolCtx } from "../agent/context.ts";
+import { TASK_KIND, turnThread, type MsgCtx, type ToolCtx } from "../agent/context.ts";
 import { SELF_REVIEW_KIND } from "../self-review/rules.ts";
 import { post } from "./api.ts";
 import { createElementScanner } from "./card-scan.ts";
@@ -57,9 +57,11 @@ function finish(callId: string): CardCall | undefined {
   return call;
 }
 
-export function cardRefusal(kind: string): string | null {
+export function cardRefusal(kind: string, where: Pick<MsgCtx, "channel" | "threadTs"> = { channel: null, threadTs: null }): string | null {
   if (kind === SELF_REVIEW_KIND) return "Self-review can't post on Slack.";
   if (kind === TASK_KIND) return "Cards are not shown in task runs; write to the thread with post-slack-message.";
+  if (kind !== "slack" && where.channel?.startsWith("D") && !where.threadTs)
+    return "Cards are not shown in runs you start on your own; write the message as your final reply, or end with no-reply when there is nothing to send.";
   return null;
 }
 

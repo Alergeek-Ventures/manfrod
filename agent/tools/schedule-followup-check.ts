@@ -1,7 +1,23 @@
+import type { ToolContext } from "eve/tools";
 import { z } from "zod";
+import type { ToolCtx } from "../../lib/agent/context.ts";
 import { enqueue } from "../../lib/jobs/index.ts";
 import { AT_DOC, displayDate, dmThread, parseAt, shortHash } from "../lib/reminders.ts";
 import { defineManfrodTool } from "../lib/define-tool.ts";
+import { conversationThread, PENDING_THREAD_NOTE } from "../lib/run-thread.ts";
+import { addPendingBinding } from "../../lib/proactive-bindings.ts";
+
+async function followupThread(
+  ctx: ToolCtx,
+  runtime: Pick<ToolContext, "session">,
+): Promise<{ args: Record<string, string>; pendingRun: string | null }> {
+  const current = dmThread(ctx.msgCtx);
+  if (current.dm_thread_ts || !ctx.msgCtx.channel?.startsWith("D")) return { args: current, pendingRun: null };
+  const thread = await conversationThread(ctx, runtime);
+  if (thread.kind === "thread") return { args: { dm_channel_id: thread.channelId, dm_thread_ts: thread.threadTs }, pendingRun: null };
+  if (thread.kind === "pending") return { args: { dm_channel_id: thread.channelId }, pendingRun: thread.runId };
+  return { args: {}, pendingRun: null };
+}
 
 export default defineManfrodTool({
   keepSecretPlaceholders: true,
@@ -11,20 +27,22 @@ export default defineManfrodTool({
     instructions: z.string().describe("Full instructions for that future turn — what to check and how to react"),
     at: z.string().describe(AT_DOC),
   }),
-  async execute({ instructions, at }, ctx) {
+  async execute({ instructions, at }, ctx, runtime) {
     const scheduledAt = parseAt(at);
     if (!scheduledAt) return "Invalid datetime. Use ISO8601 UTC like '2026-02-04T14:00:00Z'";
     if (scheduledAt <= new Date()) return "Cannot schedule a follow-up in the past. Provide a future datetime.";
+    const thread = await followupThread(ctx, runtime);
     const { job } = await enqueue(
       "trigger",
       {
         prompt: instructions,
         trigger_id: `followup_${shortHash(`${instructions}|${scheduledAt.toISOString()}`)}`,
         user_id: ctx.userId,
-        ...dmThread(ctx.msgCtx),
+        ...thread.args,
       },
       { scheduledAt },
     );
-    return `Follow-up check scheduled (job #${job!.id}) for ${displayDate(scheduledAt)}.`;
+    if (thread.pendingRun) await addPendingBinding(thread.pendingRun, { jobId: job!.id });
+    return `Follow-up check scheduled (job #${job!.id}) for ${displayDate(scheduledAt)}.${thread.pendingRun ? ` ${PENDING_THREAD_NOTE}` : ""}`;
   },
 });

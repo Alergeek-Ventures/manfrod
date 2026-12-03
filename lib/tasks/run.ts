@@ -4,7 +4,8 @@ import { TASK_KIND } from "../agent/context.ts";
 import type { AgentTask, AgentTaskUpdate, User } from "../db/schema.ts";
 import { agentRuntime } from "../inngest/runtime.ts";
 import { logger } from "../log.ts";
-import { userAuth } from "../proactive.ts";
+import { deliverProactive, userAuth } from "../proactive.ts";
+import { taskThreadKey } from "../proactive-bindings.ts";
 import { formatLocal } from "../time.ts";
 import { repliedSince, taskDms } from "./dms.ts";
 import { closeTask, getTask, isFinalCheck, markChecked, recentUpdates, scheduleCheck } from "./index.ts";
@@ -27,7 +28,9 @@ export function checkPrompt(input: {
   language: string;
 }): string {
   const { task, owner, updates, contacts, final, language } = input;
-  const postHere = `post-slack-message with channel ${task.channelId} and thread_ts ${task.threadTs}`;
+  const postHere = task.threadTs
+    ? `post-slack-message with channel ${task.channelId} and thread_ts ${task.threadTs}`
+    : `your final reply, which opens the task's thread in ${owner.name ?? "the owner"}'s direct messages`;
   const progress = updates.map((update) => `- ${formatLocal(update.insertedAt)}: ${update.content}`).join("\n") || "- (nothing yet)";
   const dms =
     contacts.length > 0
@@ -58,7 +61,11 @@ ${dms}
 4. If you seem to lack a tool, an integration or access, check your tool list first. When an integration exists but is missing for someone or read-only, its tool result names the setup step (e.g. /linear-status for Linear): ask someone who can do it (in the thread with ${postHere}, or by send-dm). Only when no tool, integration or setup step covers it, call request-capability with this task id instead of giving up or pretending.
 5. ${ending}
 
-Your final reply is never shown to anyone, so don't use it to report what you did or didn't do. The only way to write in the thread is ${postHere}; use it only for something people there should read now, and write it in ${language}. Never post there that nothing happened, that nobody answered yet, when you will check again, or comments on your own earlier messages; keep that in the update-task progress note and post nothing.`;
+${
+  task.threadTs
+    ? "Your final reply is never shown to anyone, so don't use it to report what you did or didn't do. "
+    : "This task has no thread yet. Your final reply is posted to the person who asked only when it has content; end with no-reply when there is nothing they should read now. "
+}The only way to write in the thread is ${postHere}; use it only for something people there should read now, and write it in ${language}. Never post there that nothing happened, that nobody answered yet, when you will check again, or comments on your own earlier messages; keep that in the update-task progress note and post nothing.`;
 }
 
 async function contactsOf(task: AgentTask): Promise<Contact[]> {
@@ -95,17 +102,21 @@ export async function runTaskCheck(taskId: string): Promise<void> {
     final,
     language: (await channelLanguage(task.channelId)).name,
   });
-  await agentRuntime().sendToSlack(
-    { channelId: task.channelId, threadTs: task.threadTs },
-    prompt,
-    userAuth(owner.id, owner.slackId, {
+  const access = { taskId: task.id, readableLevels: task.readableLevels, writeAccess: task.writeAccess };
+  if (task.threadTs) {
+    await agentRuntime().sendToSlack(
+      { channelId: task.channelId, threadTs: task.threadTs },
+      prompt,
+      userAuth(owner.id, owner.slackId, { kind: TASK_KIND, channelId: task.channelId, threadTs: task.threadTs, ...access }),
+    );
+  } else {
+    await deliverProactive(owner.id, prompt, {
       kind: TASK_KIND,
-      taskId: task.id,
-      channelId: task.channelId,
-      threadTs: task.threadTs,
-      readableLevels: task.readableLevels,
-      writeAccess: task.writeAccess,
-    }),
-  );
+      key: taskThreadKey(task.id),
+      capped: false,
+      titleSource: task.title,
+      attributes: access,
+    });
+  }
   log.info(`Tasks: check ${task.checks} of ${task.id} started${final ? " (final)" : ""}`);
 }

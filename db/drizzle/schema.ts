@@ -622,8 +622,36 @@ export const proactiveThreads = pgTable("proactive_threads", {
 	threadTs: text("thread_ts").notNull(),
 	titled: boolean().default(false).notNull(),
 	insertedAt: timestamp("inserted_at", { mode: 'date' }).default(sql`timezone('UTC'::text, now())`).notNull(),
+	threadKey: text("thread_key"),
+	runId: text("run_id"),
+	lastPostedAt: timestamp("last_posted_at", { mode: 'date' }),
 }, (table) => [
+	index("proactive_threads_run_id_idx").using("btree", table.runId.asc().nullsLast().op("text_ops")).where(sql`(run_id IS NOT NULL)`),
+	index("proactive_threads_thread_key_idx").using("btree", table.channelId.asc().nullsLast().op("text_ops"), table.threadKey.asc().nullsLast().op("text_ops"), table.lastPostedAt.desc().nullsFirst().op("text_ops")).where(sql`(thread_key IS NOT NULL)`),
 	primaryKey({ columns: [table.channelId, table.threadTs], name: "proactive_threads_pkey"}),
+]);
+
+export const proactivePendingBindings = pgTable("proactive_pending_bindings", {
+	id: bigserial({ mode: "number" }).primaryKey().notNull(),
+	runId: text("run_id").notNull(),
+	taskId: uuid("task_id"),
+	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
+	jobId: bigint("job_id", { mode: "number" }),
+	insertedAt: timestamp("inserted_at", { mode: 'date' }).default(sql`timezone('UTC'::text, now())`).notNull(),
+}, (table) => [
+	index("proactive_pending_bindings_run_id_idx").using("btree", table.runId.asc().nullsLast().op("text_ops")),
+]);
+
+export const proactivePosts = pgTable("proactive_posts", {
+	id: bigserial({ mode: "number" }).primaryKey().notNull(),
+	channelId: text("channel_id").notNull(),
+	threadKey: text("thread_key"),
+	runId: text("run_id"),
+	kind: text().notNull(),
+	postedAt: timestamp("posted_at", { mode: 'date' }).default(sql`timezone('UTC'::text, now())`).notNull(),
+}, (table) => [
+	index("proactive_posts_channel_idx").using("btree", table.channelId.asc().nullsLast().op("text_ops"), table.postedAt.desc().nullsFirst().op("text_ops")),
+	index("proactive_posts_run_id_idx").using("btree", table.runId.asc().nullsLast().op("text_ops")).where(sql`(run_id IS NOT NULL)`),
 ]);
 
 export const memoryPendingOps = pgTable("memory_pending_ops", {
@@ -818,7 +846,7 @@ export const agentTasks = pgTable("agent_tasks", {
 	successCriteria: text("success_criteria").notNull(),
 	plan: text(),
 	channelId: text("channel_id").notNull(),
-	threadTs: text("thread_ts").notNull(),
+	threadTs: text("thread_ts"),
 	readableLevels: text("readable_levels").array().notNull(),
 	writeAccess: text("write_access").array().notNull(),
 	status: text().default('active').notNull(),

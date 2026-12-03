@@ -47,7 +47,7 @@ export interface NewTask {
   successCriteria: string;
   plan: string | null;
   channelId: string;
-  threadTs: string;
+  threadTs: string | null;
   readableLevels: string[];
   writeAccess: string[];
   checkEveryMinutes: number;
@@ -200,7 +200,7 @@ export async function taskDetails(task: AgentTask): Promise<string> {
   const notes =
     updates.map((update) => `    - ${formatLocal(update.insertedAt)}: ${clip(update.content)}`).join("\n") || "    - (none yet)";
   return `${describeTask(task)}
-  Thread: channel ${task.channelId}, thread_ts ${task.threadTs}
+  Thread: ${task.threadTs ? `channel ${task.channelId}, thread_ts ${task.threadTs}` : `none yet (its first check with something to say opens one in ${task.channelId})`}
   Plan: ${task.plan ? clip(task.plan, PLAN_CLIP) : "(none)"}
   Latest progress notes, oldest first:
 ${notes}`;
