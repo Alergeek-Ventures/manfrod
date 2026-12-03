@@ -20,6 +20,7 @@ import { embedQuery } from "../voyage.ts";
 import { clientIdForProject, ensureMembership, getActiveMapping, isPrivate, privateLevel } from "./access.ts";
 import { detect, ensureMapping } from "./channel-detector.ts";
 import { createLink, createNode, deleteLinkAs, deleteNodeAs, escalateNoteAccess } from "./nodes.ts";
+import { lastAssistantMessageBefore, lastSentDmBefore, newestPrior } from "./messages.ts";
 import { listProjects } from "./projects.ts";
 import {
   deleteConfirmation,
@@ -53,11 +54,17 @@ interface Batch {
   clientId: string | null;
   userIds: Map<string, string>;
   absences: Map<string, string[]>;
+  repliesTo: Map<string, string>;
 }
 
 class ClassifierUnavailableError extends Error {}
 
-export async function classifyBatch(messages: BufferedMessage[], channelId: string, channelName: string | null) {
+export async function classifyBatch(
+  messages: BufferedMessage[],
+  channelId: string,
+  channelName: string | null,
+  threadTs: string | null = null,
+) {
   const writeAccess = await ensureMapping(channelId, channelName);
   const mapping = await getActiveMapping(channelId);
   const userIds = await resolveAuthors(messages);
@@ -74,7 +81,41 @@ export async function classifyBatch(messages: BufferedMessage[], channelId: stri
     clientId: mapping?.clientId ?? (projectId ? await clientIdForProject(projectId) : null),
     userIds,
     absences: await recordedAbsences(userIds),
+    repliesTo: await assistantMessagesRepliedTo(messages, channelId, threadTs),
   });
+}
+
+async function assistantMessagesRepliedTo(
+  messages: BufferedMessage[],
+  channelId: string,
+  threadTs: string | null,
+): Promise<Map<string, string>> {
+  const dm = channelId.startsWith("D");
+  if (!threadTs && !dm) return new Map();
+  const entries = await Promise.all(
+    messages.map(async (message) => {
+      const sentAt = new Date(Number(message.ts) * 1000);
+      if (Number.isNaN(sentAt.getTime())) return [message.ts, null] as const;
+      const previous = threadTs
+        ? newestPrior(
+            await lastAssistantMessageBefore(`${channelId}:${threadTs}`, sentAt),
+            dm ? await lastSentDmBefore(channelId, sentAt, { messageTs: threadTs }) : null,
+          )
+        : await latestDmBefore(channelId, sentAt);
+      return [message.ts, previous?.content ?? null] as const;
+    }),
+  );
+  return new Map(entries.filter((entry): entry is readonly [string, string] => entry[1] !== null));
+}
+
+const DM_CONTEXT_WINDOW_MS = 12 * 3_600_000;
+
+async function latestDmBefore(channelId: string, sentAt: Date) {
+  const since = new Date(sentAt.getTime() - DM_CONTEXT_WINDOW_MS);
+  return newestPrior(
+    await lastAssistantMessageBefore(`${channelId}:%`, sentAt, since),
+    await lastSentDmBefore(channelId, sentAt, { since }),
+  );
 }
 
 async function recordedAbsences(userIds: Map<string, string>): Promise<Map<string, string[]>> {
@@ -723,8 +764,16 @@ function formatMessage(message: BufferedMessage, batch: Batch): string {
 Channel type: ${CHANNEL_TYPES[kind] ?? "unknown"}
 Resolved scope: ${RESOLVED_SCOPES[kind] ?? "none"}
 User: ${message.user_name ?? message.user ?? "unknown"}
-${absences ? `Absences already recorded for this user: ${absences.join(", ")}\n` : ""}Message: "${message.text ?? ""}"
+${absences ? `Absences already recorded for this user: ${absences.join(", ")}\n` : ""}${replyContext(batch.repliesTo.get(message.ts))}Message: "${message.text ?? ""}"
 `;
+}
+
+const REPLY_CONTEXT_LIMIT = 600;
+
+export function replyContext(assistantMessage: string | undefined): string {
+  if (!assistantMessage) return "";
+  const text = assistantMessage.length > REPLY_CONTEXT_LIMIT ? `${assistantMessage.slice(0, REPLY_CONTEXT_LIMIT)}…` : assistantMessage;
+  return `Manfrod's latest message before this one, for context (the message may answer it or be about something else): "${text}"\n`;
 }
 
 export function parseBulkResponse(raw: string): { ok: true; results: Result[] } | { ok: false; error: string } {

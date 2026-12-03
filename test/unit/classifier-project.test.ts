@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { noteProjectId, projectContext } from "../../lib/memory/classifier.ts";
+import { noteProjectId, projectContext, replyContext } from "../../lib/memory/classifier.ts";
 
 const projects = [
   { id: "p-manfrod", slug: "manfrod", name: "Manfrod" },
@@ -21,5 +21,19 @@ describe("noteProjectId", () => {
       'This channel belongs to project "manfrod" (Manfrod). Other projects: "firmowid" (Firmowid).\n',
     );
     expect(projectContext(projects, null)).toBe("");
+  });
+});
+
+describe("replyContext", () => {
+  it("shows Manfrod's last message so a short reply can be read with it", () => {
+    expect(replyContext("Codex i Claude, czy tylko jedno?")).toBe(
+      'Manfrod\'s latest message before this one, for context (the message may answer it or be about something else): "Codex i Claude, czy tylko jedno?"\n',
+    );
+    expect(replyContext(undefined)).toBe("");
+  });
+
+  it("clips long messages", () => {
+    const line = replyContext("a".repeat(1000));
+    expect(line).toContain(`"${"a".repeat(600)}…"`);
   });
 });

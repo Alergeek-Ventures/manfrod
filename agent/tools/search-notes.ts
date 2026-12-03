@@ -7,7 +7,7 @@ import { defineManfrodTool } from "../lib/define-tool.ts";
 
 export default defineManfrodTool({
   description:
-    "Search your zettelkasten for relevant notes. Use this when you need to find facts, preferences, or context not in the initial note context.",
+    "Search your zettelkasten for relevant notes. Use this when you need to find facts, preferences, or context not in the initial note context. Each note shows the date it was written; when notes disagree, the newer one is the correction.",
   inputSchema: z.object({
     query: z.string().describe("Search query - what you want to find"),
     project: z.string().optional().describe(PROJECT_DOC),

@@ -18,7 +18,7 @@ import { defineManfrodTool } from "../lib/define-tool.ts";
 export default defineManfrodTool({
   keepSecretPlaceholders: true,
   description:
-    "Record progress on a long-running task, change its plan, success criterion or check interval, schedule the next check, or close it (done, cancelled, failed). Call it at the end of every task check, and whenever someone gives you information that moves a task forward.",
+    "Record progress on a long-running task, change its plan, success criterion or check interval, schedule the next check, or close it (done, cancelled, failed). Call it at the end of every task check, and whenever someone gives you information that moves a task forward. Progress notes are working notes for this task only and can't be searched once it closes: a fact that should outlast the task (someone's dates, schedule, settings, preferences or decisions) also goes to create-note.",
   inputSchema: z.object({
     task_id: z.string().describe("Task ID"),
     note: z.string().max(2000).optional().describe("Progress note for your future self: what happened, what you are waiting for"),

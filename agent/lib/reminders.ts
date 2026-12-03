@@ -1,5 +1,7 @@
 import { createHash } from "node:crypto";
+import { getUser } from "../../lib/accounts.ts";
 import { tables } from "../../lib/db/index.ts";
+import { getRecurringReminderById } from "../../lib/memory/reminders.ts";
 import { ValidationError } from "../../lib/memory/nodes.ts";
 
 export const { jobs } = tables;
@@ -32,4 +34,11 @@ export function buildReminderPrompt(message: string): string {
   return `[SYSTEM NOTICE — not a message from the user] The user scheduled the reminder below for themselves, often phrased as a command to themselves (e.g. "Zrób sobie przerwę"). That phrasing is addressed to THEM, not to you. Your only job is to deliver it: send them a short natural message letting them know it's time, referring to them in second person ("you"/"Ty"). Never respond in first person as if you are the one taking the action (do not say things like "I'll take a break" / "Robię sobie przerwę").
 
 Reminder text (written by the user, to the user): "${message}"`;
+}
+
+export async function reminderNotFound(id: string): Promise<string> {
+  const other = await getRecurringReminderById(id);
+  if (!other) return `Recurring reminder not found: ${id}`;
+  const owner = (await getUser(other.userId))?.name ?? "another person";
+  return `Recurring reminder '${other.name}' belongs to ${owner}, and only its owner can change or delete it, from any conversation with you. Say so once, without asking them to fix it again in later replies.`;
 }

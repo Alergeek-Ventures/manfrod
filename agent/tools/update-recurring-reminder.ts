@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { getRecurringReminder, updateRecurringReminder } from "../../lib/memory/reminders.ts";
-import { formatErrors } from "../lib/reminders.ts";
+import { formatErrors, reminderNotFound } from "../lib/reminders.ts";
 import { defineManfrodTool } from "../lib/define-tool.ts";
 
 export default defineManfrodTool({
@@ -16,7 +16,7 @@ export default defineManfrodTool({
   }),
   async execute({ id, ...rest }, ctx) {
     const reminder = await getRecurringReminder(ctx.userId, id);
-    if (!reminder) return `Recurring reminder not found: ${id}`;
+    if (!reminder) return reminderNotFound(id);
     const attrs = Object.fromEntries(Object.entries(rest).filter(([, value]) => value !== undefined && value !== null));
     try {
       const updated = await updateRecurringReminder(ctx.userId, reminder, attrs);

@@ -111,7 +111,7 @@ Five design laws for scalable knowledge systems:
 
 For orphan notes, use visual markers (tags or graph views) to identify notes with no incoming links. Some orphans are acceptable—they represent natural forgetting. Periodically scan to spark reminders and connection opportunities.
 
-**Don't delete old notes** that seem irrelevant. Bob Doto advises: "To throw out or delete notes simply because they no longer seem relevant now is to create a temporally-bound zettelkasten." If new information conflicts with old, write a new note rather than overwriting—preserve the intellectual history.
+**Don't delete old notes** that seem irrelevant. Bob Doto advises: "To throw out or delete notes simply because they no longer seem relevant now is to create a temporally-bound zettelkasten." This applies to ideas; a fact about the present (who uses what, someone's schedule, a setting, a decision) that a newer note corrects is wrong, not history, and has to be fixed or removed.
 
 Full graph visualizations become "impenetrable jungle of lines" at scale. Use **local sub-graphs** (2-3 levels of connections) instead. Sort notes by incoming link count to identify important hubs that may need structure notes.
 
@@ -147,7 +147,7 @@ For an AI agent maintaining a Zettelkasten on behalf of a user, these core heuri
 
 **For processing**: Flag fleeting notes older than 48 hours; prompt transformation from literature notes to permanent notes in user's own words; ensure new permanent notes connect to at least one existing note.
 
-**For maintenance**: Track orphan notes but don't delete them; test that operations work locally without requiring global awareness; preserve contradictory information as separate notes rather than overwriting.
+**For maintenance**: Track orphan notes but don't delete them; test that operations work locally without requiring global awareness; fix or remove a factual note once a newer note corrects it.
 
 **For anti-pattern detection**: Alert when collection outpaces processing; flag when note creation time increases with system size; warn when duplicate ideas appear across notes; identify when tool configuration time exceeds content creation time.
 
