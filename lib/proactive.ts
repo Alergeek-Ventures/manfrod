@@ -69,6 +69,22 @@ export async function deliverProactive(
   return { ok: true };
 }
 
+export async function continueProactive(
+  userId: string,
+  prompt: string,
+  kind: string,
+  thread: { channelId: string; threadTs: string },
+): Promise<ProactiveResult> {
+  const user = await getUser(userId);
+  if (!user?.slackDmChannelId || user.slackDmChannelId !== thread.channelId) return deliverProactive(userId, prompt, kind);
+  await agentRuntime().sendToSlack(
+    { channelId: thread.channelId, threadTs: thread.threadTs },
+    prompt,
+    userAuth(userId, user.slackId, { kind, channelId: thread.channelId, threadTs: thread.threadTs }),
+  );
+  return { ok: true };
+}
+
 export async function isUntitledProactiveThread(channelId: string, threadTs: string): Promise<boolean> {
   const [row] = await db
     .select({ titled: proactiveThreads.titled, channelId: proactiveThreads.channelId })

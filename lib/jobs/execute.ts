@@ -6,7 +6,7 @@ import { listOfficeAccessLog } from "../kalafiornia.ts";
 import { logger } from "../log.ts";
 import { builtinProviders, ensureValidToken, getConnection } from "../mcp/index.ts";
 import { getRecurringReminder } from "../memory/reminders.ts";
-import { deliverProactive, proactiveTitle, startThread, userAuth } from "../proactive.ts";
+import { continueProactive, deliverProactive, proactiveTitle, startThread, userAuth } from "../proactive.ts";
 import { get as getRoutine } from "../routines.ts";
 import { runTaskCheck } from "../tasks/run.ts";
 import { formatLocal } from "../time.ts";
@@ -34,9 +34,14 @@ export async function executeJob(job: Job): Promise<void> {
   }
 }
 
-async function sendProactiveOrThrow(userId: string, prompt: string, triggerId: string) {
+async function sendProactiveOrThrow(
+  userId: string,
+  prompt: string,
+  triggerId: string,
+  thread: { channelId: string; threadTs: string } | null = null,
+) {
   const log = logger("TriggerWorker");
-  const result = await deliverProactive(userId, prompt, "trigger");
+  const result = thread ? await continueProactive(userId, prompt, "trigger", thread) : await deliverProactive(userId, prompt, "trigger");
   if (!result.ok) {
     log.error(`TriggerWorker: failed to send trigger '${triggerId}' for user ${userId}: ${result.error}`);
     throw new JobError(result.error);
@@ -63,7 +68,8 @@ async function runRecurringReminder(args: Record<string, string>) {
 
 async function runOneTimeTrigger(args: Record<string, string>) {
   logger("TriggerWorker").info(`TriggerWorker: executing one-time trigger '${args.trigger_id}' for user ${args.user_id}`);
-  await sendProactiveOrThrow(args.user_id, args.prompt, args.trigger_id);
+  const thread = args.dm_channel_id && args.dm_thread_ts ? { channelId: args.dm_channel_id, threadTs: args.dm_thread_ts } : null;
+  await sendProactiveOrThrow(args.user_id, args.prompt, args.trigger_id, thread);
 }
 
 async function skillRunnerAuth(): Promise<HandoffAuth> {
