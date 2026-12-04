@@ -40,12 +40,12 @@ export function builtinProviders(): Provider[] {
       authHeader: null,
       availability: [...CHANNEL_AUDIENCES],
     },
-    ...(config.gmailMcpEnabled && config.googleMcpClientId
+    ...(config.googleMcpClientId
       ? [
           {
             id: GMAIL,
             name: "Gmail",
-            mcpUrl: "https://gmailmcp.googleapis.com/mcp/v1",
+            mcpUrl: "https://gmailmcp.googleapis.com/mcp/v1self",
             mock: false,
             logoUrl: "/images/mcp/gmail.png",
             custom: false,
