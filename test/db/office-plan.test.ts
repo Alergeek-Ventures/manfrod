@@ -230,7 +230,7 @@ describe.skipIf(!enabled)("posting and refreshing a plan", () => {
     expect(plan).toMatchObject({ status: "posted", messageTs: `${1000 + slack.posted}.1`, claimedAt: null });
     expect(plan?.reason).toBe("");
     const seated = (plan?.message as { blocks: { text?: { text: string } }[] }).blocks[0].text!.text;
-    expect(seated).toMatch(/^\*W .+ \d+\.\d{2}: \d+ os(oba|oby|ób) w biurze/);
+    expect(seated).toMatch(/^\*We? .+ \d+\.\d{2}: \d+ os(oba|oby|ób) w biurze/);
     expect((await planSeats()).some((row) => row.userId === planner!.id)).toBe(true);
   });
 
