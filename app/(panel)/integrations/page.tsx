@@ -1,6 +1,9 @@
 import { after } from "next/server";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { getGoogleAccount } from "@/lib/accounts.ts";
+import { ASSISTANT_MCP_PATH } from "@/lib/assistant-mcp/constants.ts";
+import { listTokens } from "@/lib/assistant-mcp/tokens.ts";
+import { config } from "@/lib/config.ts";
 import { getAccount as getGithubAccount } from "@/lib/github/accounts.ts";
 import { accountStatus } from "@/lib/github/connect.ts";
 import { listInstallations, listRepositories } from "@/lib/github/store.ts";
@@ -27,6 +30,13 @@ export default async function IntegrationsPage({ searchParams }: { searchParams:
     listInstallations(),
     listRepositories(),
   ]);
+  const assistantTokens = (await listTokens(user.id)).map((token) => ({
+    id: token.id,
+    name: token.name,
+    prefix: token.tokenPrefix,
+    createdAt: token.insertedAt.toISOString(),
+    lastUsedAt: token.lastUsedAt?.toISOString() ?? null,
+  }));
   const github = {
     status: accountStatus(githubAccount),
     login: githubAccount?.login ?? null,
@@ -62,6 +72,8 @@ export default async function IntegrationsPage({ searchParams }: { searchParams:
         kalafiornia={kalafiornia ? { email: kalafiornia.email } : null}
         calendar={{ status: calendar, email: user.email }}
         github={github}
+        assistantTokens={assistantTokens}
+        mcpUrl={`${config.appUrl}${ASSISTANT_MCP_PATH}`}
         defaultEmail={kalafiornia?.email ?? user.email ?? ""}
       />
     </div>
