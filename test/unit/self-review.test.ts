@@ -26,11 +26,11 @@ describe("hasEnoughEvidence", () => {
   });
 
   it("never opens more than two pull requests at once", () => {
-    expect(MAX_OPEN_PULLS).toBe(5);
-    expect(freeSlots(0)).toBe(5);
-    expect(freeSlots(3)).toBe(2);
-    expect(freeSlots(5)).toBe(0);
-    expect(freeSlots(6)).toBe(0);
+    expect(MAX_OPEN_PULLS).toBe(2);
+    expect(freeSlots(0)).toBe(1);
+    expect(freeSlots(1)).toBe(1);
+    expect(freeSlots(2)).toBe(0);
+    expect(freeSlots(3)).toBe(0);
   });
 });
 
@@ -232,18 +232,17 @@ describe("self-review schedule", () => {
   const warsaw = (date: Date) =>
     date.toLocaleString("en-GB", { timeZone: "Europe/Warsaw", weekday: "short", hour: "2-digit", minute: "2-digit", hour12: false });
 
-  it("runs on weekdays at 03:30 and every two hours from 8 to 20, never on weekends", async () => {
+  it("runs every other weekday at 03:30, never on weekends", async () => {
     const { Cron } = await import("croner");
     const from = new Date("2026-11-15T23:00:00Z");
     const until = new Date("2026-11-22T23:00:00Z");
     const runs = CYCLE_CRONS.flatMap((cron) =>
       new Cron(cron, { timezone: "Europe/Warsaw", paused: true }).nextRuns(60, from).filter((run) => run < until),
     ).sort((a, b) => a.getTime() - b.getTime());
-    const day = ["03:30", "08:00", "10:00", "12:00", "14:00", "16:00", "18:00", "20:00"];
-    expect(runs.map(warsaw)).toEqual(["Mon", "Tue", "Wed", "Thu", "Fri"].flatMap((weekday) => day.map((time) => `${weekday} ${time}`)));
+    expect(runs.map(warsaw)).toEqual(["Mon 03:30", "Wed 03:30", "Fri 03:30"]);
   });
 
-  it("is registered as one cron function with both schedules and concurrency 1", async () => {
+  it("is registered as one cron function with its schedule and concurrency 1", async () => {
     const { functions } = await import("../../lib/inngest/functions.ts");
     const found = functions.filter((fn) => (fn as unknown as { opts: { id: string } }).opts.id === "self-review");
     expect(found).toHaveLength(1);
