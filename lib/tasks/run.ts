@@ -4,6 +4,7 @@ import { TASK_KIND } from "../agent/context.ts";
 import type { AgentTask, AgentTaskUpdate, User } from "../db/schema.ts";
 import { agentRuntime } from "../inngest/runtime.ts";
 import { logger } from "../log.ts";
+import { readOnlyAccess } from "../memory/access.ts";
 import { deliverProactive, userAuth } from "../proactive.ts";
 import { taskThreadKey } from "../proactive-bindings.ts";
 import { formatLocal } from "../time.ts";
@@ -83,6 +84,19 @@ async function contactsOf(task: AgentTask): Promise<Contact[]> {
   return contacts.reverse();
 }
 
+export async function taskAccess(
+  task: Pick<AgentTask, "ownerUserId" | "channelId" | "readableLevels" | "writeAccess">,
+): Promise<{ readableLevels: string[]; writeAccess: string[] }> {
+  if (task.readableLevels.length > 0 && task.writeAccess.length > 0) {
+    return { readableLevels: task.readableLevels, writeAccess: task.writeAccess };
+  }
+  const resolved = await readOnlyAccess(task.ownerUserId, task.channelId);
+  return {
+    readableLevels: task.readableLevels.length > 0 ? task.readableLevels : resolved.readableLevels,
+    writeAccess: task.writeAccess.length > 0 ? task.writeAccess : resolved.writeAccess,
+  };
+}
+
 export async function runTaskCheck(taskId: string): Promise<void> {
   const found = await getTask(taskId);
   if (!found || found.status !== "active") return;
@@ -102,7 +116,7 @@ export async function runTaskCheck(taskId: string): Promise<void> {
     final,
     language: (await channelLanguage(task.channelId)).name,
   });
-  const access = { taskId: task.id, readableLevels: task.readableLevels, writeAccess: task.writeAccess };
+  const access = { taskId: task.id, ...(await taskAccess(task)) };
   if (task.threadTs) {
     await agentRuntime().sendToSlack(
       { channelId: task.channelId, threadTs: task.threadTs },
