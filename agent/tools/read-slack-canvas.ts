@@ -4,6 +4,7 @@ import { errorText, readCanvas } from "../lib/slack.ts";
 import { defineManfrodTool } from "../lib/define-tool.ts";
 
 export default defineManfrodTool({
+  deferred: true,
   description:
     "Read the full markdown content of a Slack canvas. Give a channel to read that channel's pinned canvas, or a specific canvas/file ID (from list-slack-canvases) to read a particular one.",
   inputSchema: z.object({

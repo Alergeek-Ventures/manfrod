@@ -4,6 +4,7 @@ import { errorText } from "../lib/slack.ts";
 import { defineManfrodTool } from "../lib/define-tool.ts";
 
 export default defineManfrodTool({
+  deferred: true,
   description:
     "List canvases (document-like pages) attached to a Slack channel, including its pinned channel canvas if it has one. Use before read-slack-canvas if you don't already know which canvas or file ID to read.",
   inputSchema: z.object({

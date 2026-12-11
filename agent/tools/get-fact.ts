@@ -3,6 +3,7 @@ import { getFact } from "../../lib/facts.ts";
 import { defineManfrodTool } from "../lib/define-tool.ts";
 
 export default defineManfrodTool({
+  deferred: true,
   description: "Look up a structured fact by key (vacations, meetings). Key format: 'absence:user_id:date', 'meeting:channel:ts'.",
   inputSchema: z.object({ key: z.string().describe("Exact fact key") }),
   async execute({ key }, ctx) {

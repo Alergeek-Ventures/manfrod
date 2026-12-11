@@ -3,6 +3,7 @@ import { runKick } from "../../lib/slack/kick.ts";
 import { defineManfrodTool } from "../lib/define-tool.ts";
 
 export default defineManfrodTool({
+  deferred: true,
   description:
     "Stop participating in the current channel thread. Call this when someone in the thread asks you to stop replying, to leave them alone, or to butt out — e.g. 'przestań się tu udzielać', 'zostaw nas', 'nie odzywaj się więcej w tym wątku'. You will post a short goodbye and then stay silent in this thread until someone @mentions you again. Do not call this on your own initiative, only when asked.",
   inputSchema: z.object({}),

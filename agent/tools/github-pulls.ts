@@ -34,6 +34,7 @@ async function pullDetails(token: string, repository: string, number: number): P
 }
 
 export default defineManfrodTool({
+  deferred: true,
   description:
     "Read GitHub pull requests: list a repository's pull requests (most recently updated first, with when each was merged or closed), find the ones whose title or branch contains search (e.g. a task ID like ONS-139, looking through the last 500), or pass number for one pull request with its description, changed files, review state and checks. A merged pull request's merge time is when its changes reached the base branch; use it, not commit dates, for when something was merged.",
   inputSchema: z.object({

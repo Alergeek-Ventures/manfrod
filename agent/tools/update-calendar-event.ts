@@ -19,6 +19,7 @@ function existingTime(value: Record<string, string> | undefined): EventTime | nu
 }
 
 export default defineManfrodTool({
+  deferred: true,
   description:
     "Change an event in the user's Google Calendar: move it, rename it, add or remove attendees, change the description or location, or add a Google Meet link. Attendees get an update. Get the event ID from get-calendar-events. Confirm changes that notify other people with the user first. Times without an offset are Europe/Warsaw.",
   inputSchema: z.object({

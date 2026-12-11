@@ -140,6 +140,7 @@ async function unlink(project: Project, repositories: string[], boards: string[]
 }
 
 export default defineManfrodTool({
+  deferred: true,
   description:
     "Admin only. Link GitHub repositories and GitHub Projects (v2) boards to Manfrod projects, unlink them, or list the links. list without project shows every project's links; with project it also shows what can be linked.",
   inputSchema: z.object({

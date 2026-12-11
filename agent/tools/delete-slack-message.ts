@@ -3,6 +3,7 @@ import { deleteMessage } from "../../lib/slack/api.ts";
 import { defineManfrodTool } from "../lib/define-tool.ts";
 
 export default defineManfrodTool({
+  deferred: true,
   description:
     "Delete a message the bot previously posted, given its channel ID and message timestamp (ts). Only works on the bot's own messages. Only use this when a user explicitly asks you to remove a specific message — never delete messages on your own initiative.",
   inputSchema: z.object({

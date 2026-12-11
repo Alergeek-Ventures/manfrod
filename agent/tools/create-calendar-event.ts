@@ -12,6 +12,7 @@ import {
 import { defineManfrodTool } from "../lib/define-tool.ts";
 
 export default defineManfrodTool({
+  deferred: true,
   description:
     "Create an event in the user's Google Calendar and send invitations to attendees. Before inviting other people, confirm the title, time and attendees with the user unless they already gave all of them explicitly. Times without an offset are Europe/Warsaw.",
   inputSchema: z.object({

@@ -8,6 +8,7 @@ import { userName } from "../lib/vacation.ts";
 import { defineManfrodTool } from "../lib/define-tool.ts";
 
 export default defineManfrodTool({
+  deferred: true,
   description:
     "Delete the user's own recorded absence when they call it off entirely (they will be in the office after all, the trip is cancelled). Removes every absence of theirs overlapping the given dates. When only the dates or details change, use report-vacation instead.",
   inputSchema: z.object({

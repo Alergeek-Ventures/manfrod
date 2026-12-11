@@ -14,6 +14,7 @@ const hostOf = (url: string) => {
 };
 
 export default defineManfrodTool({
+  deferred: true,
   description:
     "Call an HTTPS API or fetch a URL. Put secrets as {{ NAME }} placeholders in the URL, headers or body; each one is filled in only for the hosts it was added for. Use GET to read. Use POST, PUT, PATCH or DELETE only when the person asked for that change or a skill tells you to. Returns the status, content type and up to 20k characters of the body.",
   inputSchema: z.object({

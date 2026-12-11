@@ -5,6 +5,7 @@ import { autoMergeStatus } from "../../lib/self-modify-merge/status.ts";
 import { defineManfrodTool } from "../lib/define-tool.ts";
 
 export default defineManfrodTool({
+  deferred: true,
   description:
     "Admins only, read-only: whether your self-modify pull requests merge on their own. For each open one (or the one numbered) it says whether it qualifies for auto-merge and is waiting for CI or the security review, is blocked and why (a person has to merge it), or was merged or closed. Use it when someone asks what happened to a change they asked you for.",
   inputSchema: z.object({

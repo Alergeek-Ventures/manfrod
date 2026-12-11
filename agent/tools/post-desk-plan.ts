@@ -7,6 +7,7 @@ import { addDays, isValidIsoDate, localToday, withWeekday } from "../../lib/time
 import { defineManfrodTool } from "../lib/define-tool.ts";
 
 export default defineManfrodTool({
+  deferred: true,
   description:
     "Prepare the desk plan for an office day and post it to the office channel, or refresh the message if it is already posted. Use when someone asks for a desk plan or seating for a day. Manfrod also posts it on its own the afternoon before a crowded day, so only call this on request.",
   inputSchema: z.object({

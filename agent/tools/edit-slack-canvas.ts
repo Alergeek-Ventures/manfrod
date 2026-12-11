@@ -8,6 +8,7 @@ import { defineManfrodTool } from "../lib/define-tool.ts";
 const NEEDS_SECTION = new Set(["insert_after", "insert_before"]);
 
 export default defineManfrodTool({
+  deferred: true,
   keepSecretPlaceholders: true,
   description:
     "Edit a Slack canvas: a channel's pinned canvas or a specific canvas ID, only in channels the person you act for is a member of. Only edit when someone asked for that change. Always read the canvas first with read-slack-canvas and preserve its existing structure, headings and wording. To add something at the top or bottom use insert_at_start / insert_at_end; to put content before or after a heading, or to replace a heading section, get its section_id from find-slack-canvas-sections. Markdown tables can't be edited cell by cell: to fill in or change a table row, replace the whole canvas (replace without section_id) with its complete markdown, identical to what you read except for that row. To add e.g. a new month, insert a heading with its table at the right place instead of rewriting the canvas.",

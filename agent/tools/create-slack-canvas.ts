@@ -6,6 +6,7 @@ import { canvasLink, isChannelMember } from "../lib/slack.ts";
 import { defineManfrodTool } from "../lib/define-tool.ts";
 
 export default defineManfrodTool({
+  deferred: true,
   keepSecretPlaceholders: true,
   description:
     "Create a Slack canvas people can edit, from markdown (tables included), in a channel the person you act for is a member of. Without a title it becomes the channel canvas if the channel has none; otherwise it is a separate canvas tab in that channel. Returns the canvas ID for edit-slack-canvas and a link.",

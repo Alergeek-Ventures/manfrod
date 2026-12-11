@@ -6,6 +6,7 @@ import { resolvePerson } from "../../lib/people.ts";
 import { defineManfrodTool } from "../lib/define-tool.ts";
 
 export default defineManfrodTool({
+  deferred: true,
   description:
     "Admin only. Add a new desk (label, location, equipment, owner). Its position on the office map is set by dragging it in the panel editor afterwards.",
   inputSchema: z.object({

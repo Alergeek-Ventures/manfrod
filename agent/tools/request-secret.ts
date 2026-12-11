@@ -5,6 +5,7 @@ import { secretButton } from "../../lib/slack/secret-modal.ts";
 import { defineManfrodTool } from "../lib/define-tool.ts";
 
 export default defineManfrodTool({
+  deferred: true,
   keepSecretPlaceholders: true,
   description:
     "Offer the person a button that opens a private Slack form to add a secret (an API key, token or password) without pasting it into the chat. Use it when a task needs a credential they don't have yet. Suggest a clear UPPER_SNAKE_CASE name and the exact API hosts it may be sent to. Personal secrets are only theirs; propose scope 'company' only when an admin wants everyone to use it.",

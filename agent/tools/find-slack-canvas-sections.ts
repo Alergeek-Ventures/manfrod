@@ -4,6 +4,7 @@ import { canvasErrorText, resolveCanvas } from "../lib/slack.ts";
 import { defineManfrodTool } from "../lib/define-tool.ts";
 
 export default defineManfrodTool({
+  deferred: true,
   description:
     "Find section IDs in a Slack canvas (a channel's pinned canvas or a specific canvas ID) to target with edit-slack-canvas, e.g. the heading of a month. Filter by section type and/or text the section contains.",
   inputSchema: z.object({

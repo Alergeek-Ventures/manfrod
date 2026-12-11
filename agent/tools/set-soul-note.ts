@@ -4,6 +4,7 @@ import { isUuid } from "../../lib/accounts.ts";
 import { defineManfrodTool } from "../lib/define-tool.ts";
 
 export default defineManfrodTool({
+  deferred: true,
   keepSecretPlaceholders: true,
   description:
     "Make an existing note your soul for the person you are talking to, replacing the current one (which stays as an ordinary note). Only on their explicit request.",
