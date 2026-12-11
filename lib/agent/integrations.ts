@@ -3,12 +3,14 @@ import { config } from "../config.ts";
 import { LINEAR_TOOL_ACCESS, channelLinearScope, linearToolNames, type LinearScope } from "../linear/scope.ts";
 import { logger } from "../log.ts";
 import { listConnections, mcpAvailability, providersForUser, type McpAvailability } from "../mcp/index.ts";
+import { toolPrefix } from "../mcp/tools.ts";
 import { channelAudience } from "../memory/access.ts";
 
 const log = logger("IntegrationsPrompt");
 
 export interface McpProviderState {
   name: string;
+  namespace: string;
   availability: McpAvailability;
 }
 
@@ -38,13 +40,15 @@ function linearLine(scope: LinearScope): string {
 function mcpLines(providers: McpProviderState[], appUrl: string): string[] {
   const named = (availability: McpAvailability) =>
     providers.filter((provider) => provider.availability === availability).map((provider) => provider.name);
-  const usable = named("usable");
+  const usable = providers
+    .filter((provider) => provider.availability === "usable")
+    .map((provider) => `${provider.name} (${provider.namespace}__)`);
   const reconnect = named("reconnect");
   const elsewhere = named("elsewhere");
   const lines: string[] = [];
   if (usable.length > 0) {
     lines.push(
-      `- MCP servers this person connected: ${usable.join(", ")}. Their tools are the ones whose description starts with "[<server> MCP]"; if a server's tools are missing from your list, it didn't answer this turn, so say that instead of saying you can't.`,
+      `- MCP servers this person connected: ${usable.join(", ")}. Their tools aren't in your tool list: find them with eve__search (query "<namespace>__" lists one server's tools, or search by keyword) and call them with eve__tool. If a server shows up as unavailable, it didn't answer this turn, so say that instead of saying you can't.`,
     );
   }
   if (reconnect.length > 0) {
@@ -75,6 +79,7 @@ async function mcpStates(userId: string, channel: string | null): Promise<McpPro
   ]);
   return providers.map((provider) => ({
     name: provider.name,
+    namespace: toolPrefix(provider),
     availability: mcpAvailability(provider, connections.get(provider.id), audience),
   }));
 }

@@ -6,6 +6,7 @@ import { resolvePerson } from "../../lib/people.ts";
 import { defineManfrodTool } from "../lib/define-tool.ts";
 
 export default defineManfrodTool({
+  deferred: true,
   description:
     "Ask another person to swap desks with the caller on a day. That person gets a DM with Accept/Decline; the swap happens only when they accept, and the posted desk plan is updated. Only for the caller's own desk.",
   inputSchema: z.object({

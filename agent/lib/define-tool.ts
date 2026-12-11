@@ -7,6 +7,7 @@ import { runWithSecrets } from "../../lib/secrets.ts";
 export function defineManfrodTool<S extends z.ZodObject>(definition: {
   description: string;
   inputSchema: S;
+  deferred?: boolean;
   keepSecretPlaceholders?: boolean;
   secretHost?: (input: z.infer<S>) => string | null;
   label?: ToolLabelDefinition<z.infer<S>, string>;
@@ -15,6 +16,7 @@ export function defineManfrodTool<S extends z.ZodObject>(definition: {
   return defineTool({
     description: definition.description,
     inputSchema: definition.inputSchema,
+    ...(definition.deferred ? { deferred: true } : {}),
     ...(definition.label ? { label: definition.label } : {}),
     execute: (input: z.infer<S>, ctx) => {
       const context = toolCtx(ctx);

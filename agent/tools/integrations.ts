@@ -175,6 +175,7 @@ export default defineDynamic({
           const remoteName = remote.remoteName;
           const destinationHost = remote.host;
           tools[toolName] = defineTool({
+            deferred: true,
             description: remote.description,
             inputSchema: remote.inputSchema as any,
             execute: (input: unknown) =>

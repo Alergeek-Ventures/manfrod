@@ -5,6 +5,7 @@ import { flaggable } from "../../lib/../lib/agent/context.ts";
 import { defineManfrodTool } from "../lib/define-tool.ts";
 
 export default defineManfrodTool({
+  deferred: true,
   keepSecretPlaceholders: true,
   description: "Create a link between two notes. Links are undirected - order doesn't matter.",
   inputSchema: z.object({

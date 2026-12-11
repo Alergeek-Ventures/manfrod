@@ -4,6 +4,7 @@ import { formatLocal, isValidIsoDate, utcToday } from "../../lib/time.ts";
 import { defineManfrodTool } from "../lib/define-tool.ts";
 
 export default defineManfrodTool({
+  deferred: true,
   description:
     "List office door access events (who opened it, when, with app or key). Defaults to today. Use user_name to check a specific person.",
   inputSchema: z.object({

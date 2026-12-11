@@ -32,6 +32,7 @@ async function readFile(token: string, repository: string, file: FileContent, qu
 }
 
 export default defineManfrodTool({
+  deferred: true,
   description:
     "Read code from a GitHub repository: a directory listing, or a file's content (large files are truncated, and the output says so). Pass find to search the whole repository tree for paths containing a substring instead.",
   inputSchema: z.object({

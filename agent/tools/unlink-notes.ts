@@ -7,6 +7,7 @@ import { defineManfrodTool } from "../lib/define-tool.ts";
 const FORBIDDEN = "Outside a team channel or DM you can only unlink the person's own notes.";
 
 export default defineManfrodTool({
+  deferred: true,
   description: "Remove a link between two notes.",
   inputSchema: z.object({
     note_a_id: z.string().describe("First note UUID"),

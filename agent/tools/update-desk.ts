@@ -8,6 +8,7 @@ import { defineManfrodTool } from "../lib/define-tool.ts";
 const NO_OWNER = ["none", "nobody", "-", "brak", "nikt"];
 
 export default defineManfrodTool({
+  deferred: true,
   description:
     "Admin only. Update an existing desk's label, location, equipment or owner. Position, size and rotation are edited on the map in the panel.",
   inputSchema: z.object({

@@ -4,6 +4,7 @@ import { formatErrors, frequentScheduleNote, reminderNotFound } from "../lib/rem
 import { defineManfrodTool } from "../lib/define-tool.ts";
 
 export default defineManfrodTool({
+  deferred: true,
   keepSecretPlaceholders: true,
   description:
     "Update a recurring reminder. Can change the cron schedule, the instructions that run each time it fires, the timezone, or enabled status.",

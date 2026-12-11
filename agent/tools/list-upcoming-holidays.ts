@@ -6,6 +6,7 @@ import { defineManfrodTool } from "../lib/define-tool.ts";
 const DEFAULT_DAYS = 30;
 
 export default defineManfrodTool({
+  deferred: true,
   description:
     "List public holidays (days off) in the next N days, grouped into periods of consecutive days off, with bridge days worth taking off for a long weekend. Use to answer questions about upcoming holidays and long weekends, not to check any one user's plans.",
   inputSchema: z.object({

@@ -110,7 +110,8 @@ describe("integrations section", () => {
       ]),
     );
     const prompt = await integrationsPrompt(USER, "C0B2W9W9KTQ");
-    expect(prompt).toContain("- MCP servers this person connected: Firmowid, T3 Code.");
+    expect(prompt).toContain("- MCP servers this person connected: Firmowid (cfirmowid__), T3 Code (ct3__).");
+    expect(prompt).toContain("find them with eve__search");
     expect(prompt).toContain("Awaiting reconnect, so their tools are unavailable: Gmail;");
     expect(prompt).toContain("/integrations");
     expect(prompt).toContain("turned off for this kind of conversation: Granola.");

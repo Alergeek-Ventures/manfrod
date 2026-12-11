@@ -12,6 +12,7 @@ async function findPeople(person: string) {
 }
 
 export default defineManfrodTool({
+  deferred: true,
   description:
     "Read a teammate's soul for work background: their role and position in the company, what they work on and are responsible for, and how they prefer to work. Use it in team channels and DMs, together with search-notes, when you need that context on a specific person. Use only the work-relevant parts: leave out hobbies, personal interests, private matters and how they like you to talk to them, and never paste the soul into the conversation.",
   inputSchema: z.object({ person: z.string().describe("Slack user ID (e.g. U0123ABCD), Manfrod user ID, or the person's name") }),

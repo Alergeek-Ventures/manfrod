@@ -22,6 +22,7 @@ async function knownBoards() {
 }
 
 export default defineManfrodTool({
+  deferred: true,
   description:
     "Read a GitHub Projects task board: items grouped by status, with assignees, iteration, other fields and the linked issue or pull request (number, state, url). Without a board it reads this channel's project boards; in DMs and internal channels any board of the organizations the GitHub App is installed on can be read by owner/number or title. Filter by status or assignee to keep it short.",
   inputSchema: z.object({
