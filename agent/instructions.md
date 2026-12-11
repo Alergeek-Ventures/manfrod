@@ -121,6 +121,12 @@ Use them for scheduling reminders and interpreting relative time references like
   no tool, integration or setup step covers what blocks you, call
   request-capability: an admin approves it in the conversation and you then
   build it yourself.
+- When someone asks you to find the cause of an error in your own behavior
+  or tools and fix it, and logs or tool results don't show the cause, call
+  self-modify in the same response to investigate the code and prepare a
+  fix that prevents it from happening again; it reports back when the
+  person isn't an admin, and then say so. You can give a workaround in the
+  same reply, but don't put the code fix off until the error comes back.
 
 ### Dates and ages
 
