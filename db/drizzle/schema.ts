@@ -1037,3 +1037,45 @@ export const welcomeMessages = pgTable("welcome_messages", {
 }, (table) => [
 	check("welcome_messages_status", sql`status = ANY (ARRAY['scheduled'::text, 'sent'::text, 'skipped'::text])`),
 ]);
+
+export const assistantMcpTokens = pgTable("assistant_mcp_tokens", {
+	id: uuid().defaultRandom().primaryKey().notNull(),
+	userId: uuid("user_id").notNull(),
+	name: text().notNull(),
+	tokenHash: text("token_hash").notNull(),
+	tokenPrefix: text("token_prefix").notNull(),
+	lastUsedAt: timestamp("last_used_at", { mode: 'date' }),
+	revokedAt: timestamp("revoked_at", { mode: 'date' }),
+	insertedAt: timestamp("inserted_at", { mode: 'date' }).default(sql`timezone('UTC'::text, now())`).notNull(),
+}, (table) => [
+	index("assistant_mcp_tokens_user_id_idx").using("btree", table.userId.asc().nullsLast().op("uuid_ops")),
+	foreignKey({
+			columns: [table.userId],
+			foreignColumns: [users.id],
+			name: "assistant_mcp_tokens_user_id_fkey"
+		}).onDelete("cascade"),
+	unique("assistant_mcp_tokens_token_hash_key").on(table.tokenHash),
+]);
+
+export const assistantMcpCalls = pgTable("assistant_mcp_calls", {
+	id: uuid().defaultRandom().primaryKey().notNull(),
+	tokenId: uuid("token_id"),
+	userId: uuid("user_id"),
+	tool: text().notNull(),
+	outcome: text().notNull(),
+	conversationId: text("conversation_id"),
+	durationMs: integer("duration_ms"),
+	insertedAt: timestamp("inserted_at", { mode: 'date' }).default(sql`timezone('UTC'::text, now())`).notNull(),
+}, (table) => [
+	index("assistant_mcp_calls_token_tool_idx").using("btree", table.tokenId.asc().nullsLast().op("uuid_ops"), table.tool.asc().nullsLast().op("text_ops"), table.insertedAt.asc().nullsLast().op("timestamp_ops")),
+	foreignKey({
+			columns: [table.tokenId],
+			foreignColumns: [assistantMcpTokens.id],
+			name: "assistant_mcp_calls_token_id_fkey"
+		}).onDelete("set null"),
+	foreignKey({
+			columns: [table.userId],
+			foreignColumns: [users.id],
+			name: "assistant_mcp_calls_user_id_fkey"
+		}).onDelete("set null"),
+]);

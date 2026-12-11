@@ -31,6 +31,11 @@ describe("no-reply", () => {
     expect(run("D1", "slack")).toEqual({ output: DM_NEEDS_REPLY, ends: false });
   });
 
+  it("treats a personal assistant's MCP call in the person's DM like a DM", () => {
+    expect(run("D1", "assistant_mcp")).toEqual({ output: DM_NEEDS_REPLY, ends: false });
+    expect(run("C1", "assistant_mcp")).toEqual({ output: NO_REPLY_SENT, ends: true });
+  });
+
   it("still ends the turn in a channel thread", () => {
     expect(run("C1", "slack")).toEqual({ output: NO_REPLY_SENT, ends: true });
   });

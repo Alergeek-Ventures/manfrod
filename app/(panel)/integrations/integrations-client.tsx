@@ -18,6 +18,7 @@ import { authClient } from "@/lib/auth-client";
 import type { AccountStatus as GithubStatus } from "@/lib/github/connect.ts";
 import type { CalendarStatus } from "@/lib/google.ts";
 import type { ChannelAudience } from "@/lib/memory/access.ts";
+import { AssistantTokenCard, type AssistantTokenView } from "./assistant-token-card.tsx";
 import {
   addCustomProvider,
   disconnectProvider,
@@ -691,6 +692,8 @@ export function IntegrationsClient({
   kalafiornia,
   calendar,
   github,
+  assistantTokens,
+  mcpUrl,
   defaultEmail,
 }: {
   builtin: ProviderView[];
@@ -699,6 +702,8 @@ export function IntegrationsClient({
   kalafiornia: { email: string } | null;
   calendar: { status: CalendarStatus; email: string | null };
   github: GithubView;
+  assistantTokens: AssistantTokenView[];
+  mcpUrl: string;
   defaultEmail: string;
 }) {
   const [pending, startTransition] = useTransition();
@@ -746,6 +751,7 @@ export function IntegrationsClient({
           <GoogleCalendarCard status={calendar.status} email={calendar.email} />
           <GithubCard github={github} run={run} />
           <KalafiorniaCard connection={kalafiornia} defaultEmail={defaultEmail} run={run} pending={pending} />
+          <AssistantTokenCard tokens={assistantTokens} mcpUrl={mcpUrl} />
         </div>
       </section>
     </div>
