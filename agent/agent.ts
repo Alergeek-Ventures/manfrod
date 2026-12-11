@@ -1,4 +1,5 @@
 import { defineAgent, defineDynamic } from "eve";
+import { toolCtx } from "../lib/agent/context.ts";
 import { routeStep } from "../lib/agent/model-router.ts";
 
 export default defineAgent({
@@ -8,7 +9,7 @@ export default defineAgent({
   compaction: { thresholdPercent: 0.5 },
   model: defineDynamic({
     events: {
-      "step.started": (_event, ctx) => routeStep(ctx.session.id, ctx.messages),
+      "step.started": (_event, ctx) => routeStep(ctx.session.id, ctx.messages, toolCtx(ctx).kind),
     },
   }),
 });

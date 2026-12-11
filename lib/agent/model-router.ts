@@ -85,11 +85,13 @@ export async function chooseRoute(messages: readonly ModelMessage[]): Promise<Ro
   }
 }
 
-export async function routeStep(sessionId: string, messages: readonly ModelMessage[]) {
+const ROUTED_KINDS = new Set(["slack", "rehearsal"]);
+
+export async function routeStep(sessionId: string, messages: readonly ModelMessage[], kind = "slack") {
   const userMessages = messages.filter((message) => message.role === "user").length;
   let current = turns.get(sessionId);
   if (!current || current.userMessages !== userMessages) {
-    current = { userMessages, route: await chooseRoute(messages), steps: 0 };
+    current = { userMessages, route: ROUTED_KINDS.has(kind) ? await chooseRoute(messages) : DEFAULT_ROUTE, steps: 0 };
     turns.set(sessionId, current);
     log.info(`ModelRouter: ${sessionId} → ${current.route}`);
   }
