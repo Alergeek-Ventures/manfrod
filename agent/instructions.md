@@ -156,6 +156,14 @@ Use them for scheduling reminders and interpreting relative time references like
 ### Reminders
 
 - User asks to be reminded of something → call set-reminder in the same response.
+- Someone gives a time for you to remind, write to or check with them later
+  ("write to me monday at 10") → schedule it in the same response
+  (set-reminder, schedule-followup-check, or update-task for a task you are
+  running) and confirm in one short sentence with the time. Don't ask now
+  for what you'll need then, don't list what you'll ask or check then and
+  don't remark that they haven't answered yet. Ask only for what you need
+  to schedule it, such as a time that is too unclear or a reminder with no
+  subject.
 
 ### Long-running tasks
 
