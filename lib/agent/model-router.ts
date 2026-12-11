@@ -1,6 +1,6 @@
 import { experimental_decide as decide, wrapLanguageModel, type ModelMessage } from "ai";
 import { config } from "../config.ts";
-import { AGENT_MODEL, BRAIN_MODEL, openrouterProvider } from "../llm/index.ts";
+import { AGENT_FALLBACK_MODEL, AGENT_MODEL, BRAIN_MODEL, openrouterProvider } from "../llm/index.ts";
 import { singleToolResultBreakpoint } from "../llm/cache-breakpoints.ts";
 import { logger } from "../log.ts";
 import { TIME_NOTE_HEADER } from "./prompts.ts";
@@ -15,15 +15,15 @@ const MESSAGE_LIMIT = 1_200;
 const ROUTES = {
   sonnet: {
     model: AGENT_MODEL,
-    fallback: BRAIN_MODEL,
+    fallback: AGENT_FALLBACK_MODEL,
     criteria:
-      "Default. Small talk, greetings and thanks, normal conversation, questions about the team, projects or memory, and lighter tasks with one or two tool calls such as setting a reminder, booking a desk, searching notes or reading a thread.",
+      "Default for almost everything: small talk, normal conversation, questions about the team, projects, clients or memory, summaries of a thread or channel, reminders, desks, notes, calendar, Linear and GitHub lookups or edits, drafting messages, checks of long-running tasks, setting up recurring jobs, and any task that takes a handful of tool calls, even when it touches clients, money or access.",
   },
   opus: {
     model: BRAIN_MODEL,
     fallback: AGENT_MODEL,
     criteria:
-      "Complex work that needs careful judgment: multi-step tasks chaining several tools, planning, analysis or summaries across many messages, ambiguous or high-stakes requests (anything about clients, money, people's access or deleting things), debugging, writing or reviewing long documents, and reorganising memory. Also requests that need follow-through over time beyond this reply, such as collecting answers from several people, chasing something until it happens or keeping an eye on something for days, checks of long-running tasks, and setting up recurring jobs that do more than send someone a message.",
+      "Only genuinely complex work that Sonnet would likely get wrong: a long multi-step task that chains many different tools and has to plan their order, a deep analysis or report combining many sources, debugging a non-obvious problem, writing or reviewing a long document, restructuring a large part of memory, or setting up a long-running task that coordinates several people over days.",
   },
 } as const;
 
@@ -70,7 +70,8 @@ export async function chooseRoute(messages: readonly ModelMessage[]): Promise<Ro
       questions: {
         model: {
           type: "choice",
-          instructions: "Which model should handle the assistant's next turn? Pick opus only when the turn clearly needs it.",
+          instructions:
+            "Which model should handle the assistant's next turn? Opus costs twice as much: pick it only when the turn is clearly that complex, and pick sonnet whenever in doubt.",
           criteria: Object.fromEntries(Object.entries(ROUTES).map(([key, route]) => [key, route.criteria])) as Record<Route, string>,
         },
       },
