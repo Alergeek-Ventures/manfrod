@@ -92,7 +92,7 @@ const tasksOf = (userId: string) => db.select().from(tables.agentTasks).where(eq
 const posts = () => mocks.post.mock.calls.filter(([endpoint]) => endpoint === "chat.postMessage").map(([, body]) => body);
 
 async function captureRuns<T>(work: () => Promise<T>) {
-  const sent: { target: { channelId: string; threadTs?: string }; attributes: Record<string, unknown> }[] = [];
+  const sent: { target: { channelId?: string; threadTs?: string; address?: string }; attributes: Record<string, unknown> }[] = [];
   const runtime = {
     sendToSlack: async (
       target: { channelId: string; threadTs?: string },
@@ -101,7 +101,10 @@ async function captureRuns<T>(work: () => Promise<T>) {
     ) => {
       sent.push({ target, attributes: auth.attributes });
     },
-    startHeadless: async () => "",
+    startHeadless: async (address: string, _message: string, auth: { attributes: Record<string, unknown> }) => {
+      sent.push({ target: { address }, attributes: auth.attributes });
+      return "";
+    },
     sessionEvents: async () => [],
     endSession: async () => {},
     waitUntil: () => {},
@@ -163,7 +166,8 @@ describe.skipIf(!enabled)("records a run Manfrod started attaches to its convers
     expect(bound.threadTs).toBe(speaking.channel.state.threadTs);
 
     const [next] = await captureRuns(() => runTaskCheck(task.id));
-    expect(next.target).toEqual({ channelId: user.channel, threadTs: bound.threadTs });
+    expect(next.target).toEqual({ address: `task-check:${task.id}:3` });
+    expect(next.attributes).toMatchObject({ kind: "task", taskId: task.id, channelId: user.channel, threadTs: bound.threadTs });
   });
 
   it("binds the run's task and follow-up to the thread its reply opens", async () => {

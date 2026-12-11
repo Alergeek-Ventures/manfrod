@@ -55,7 +55,7 @@ Plan and working notes: ${task.plan ?? "(none)"}
 Progress so far, oldest first:
 ${progress}
 ${dms}
-1. Find out where things stand with your tools (read-slack-thread reads this thread; people's replies there are not shown to you unless they mention you).
+1. Find out where things stand with your tools. This run doesn't include the thread's messages: read-slack-thread reads them when you need them.
 2. If the success criterion is met, or ${owner.name ?? "the person who asked"} said it is done or no longer needed, close it with update-task (status done or cancelled, with the outcome) and post a short summary in the thread with ${postHere}.
 3. Otherwise take the next useful step with the tools you have: ${postHere}, send-dm to the specific people you are waiting for, or anything else that moves it forward. Before nudging someone, check their messages since you or others asked (re-read this thread with read-slack-thread, the DM you sent them, and channels or threads where they may have handled it); if they already answered or did it, note that with update-task instead of nudging. Nudge a person in the thread or by DM, not both, and don't repeat a nudge unless enough time has passed. Don't chase people whose answer your plan or notes already hold: no reply means it stands, unless ${owner.name ?? "the person who asked"} wants it confirmed explicitly. Never contact people whose Slack account is deactivated.
 4. If you seem to lack a tool, an integration or access, check your tool list first. When an integration exists but is missing for someone or read-only, its tool result names the setup step (e.g. /linear-status for Linear): ask someone who can do it (in the thread with ${postHere}, or by send-dm). Only when no tool, integration or setup step covers it, call request-capability with this task id instead of giving up or pretending.
@@ -104,10 +104,11 @@ export async function runTaskCheck(taskId: string): Promise<void> {
   });
   const access = { taskId: task.id, readableLevels: task.readableLevels, writeAccess: task.writeAccess };
   if (task.threadTs) {
-    await agentRuntime().sendToSlack(
-      { channelId: task.channelId, threadTs: task.threadTs },
+    await agentRuntime().startHeadless(
+      `task-check:${task.id}:${task.checks}`,
       prompt,
       userAuth(owner.id, owner.slackId, { kind: TASK_KIND, channelId: task.channelId, threadTs: task.threadTs, ...access }),
+      [],
     );
   } else {
     await deliverProactive(owner.id, prompt, {
