@@ -14,6 +14,7 @@ import { refreshPlans } from "../office/plan.ts";
 import type { StatedStatus } from "../office/presence-resolve.ts";
 import { recordVisit } from "../office/presence-store.ts";
 import { resolveVisitPeople } from "../office/visit-people.ts";
+import { resolvePerson } from "../people.ts";
 import { addReaction, post } from "../slack/api.ts";
 import { addDays, isValidIsoDate, localToday, weekdayName, withWeekday } from "../time.ts";
 import { embedQuery } from "../voyage.ts";
@@ -295,17 +296,47 @@ async function createMemory(result: Result, message: BufferedMessage, batch: Bat
   await createNode(userId, writeAccess, { content: note, embedding, projectId: noteProjectId(batch.projects, batch.projectId, result) });
 }
 
+export interface AbsenceSubject {
+  userId: string | null;
+  reported: boolean;
+}
+
+async function userIdOf(reference: string): Promise<string | null> {
+  const match = await resolvePerson(reference, { adopt: false });
+  return match.ok ? match.user.id : null;
+}
+
+export async function absenceSubject(
+  result: Result,
+  authorUserId: string | null,
+  resolve: (reference: string) => Promise<string | null> = userIdOf,
+): Promise<AbsenceSubject | null> {
+  const named = Array.isArray(result.people)
+    ? result.people.filter((name: unknown): name is string => typeof name === "string" && name.trim() !== "")
+    : [];
+  if (named.length === 0) return { userId: authorUserId, reported: false };
+  if (named.length > 1) return null;
+  const userId = await resolve(named[0].trim());
+  if (!userId) return null;
+  return { userId, reported: userId !== authorUserId };
+}
+
 async function createAbsence(result: Result, message: BufferedMessage, batch: Batch, messageAccess: string[]) {
   const fromDm = isPrivate(messageAccess);
   const writeAccess = fromDm ? ["internal"] : messageAccess;
   const text = message.text ?? "";
   const userName = message.user_name ?? message.user ?? "unknown";
-  const userId = authorId(batch, message);
+  const subject = await absenceSubject(result, authorId(batch, message));
+  if (!subject) {
+    log.debug(`Classifier create_absence: could not tell who is away in ${message.ts}, skipping`);
+    return;
+  }
+  const { userId, reported } = subject;
   const { startDate, endDate } = absenceDates(result);
   const note = noteOrText(result, message);
   const overlapping = userId !== null && (await overlappingAbsences(userId, startDate, endDate)).length > 0;
 
-  if (overlapping && (result.flagged === true || result.replaces === true)) {
+  if (overlapping && !reported && (result.flagged === true || result.replaces === true)) {
     const { fact } = await putAbsence(userId!, startDate, endDate, note, writeAccess);
     await createAbsenceNode(userId!, fact.access, note, batch);
     if (absenceFreesDesks(result)) await releaseAbsenceDesks(userId!, startDate, endDate);
@@ -325,7 +356,7 @@ async function createAbsence(result: Result, message: BufferedMessage, batch: Ba
   if (!node) return;
 
   const absence: AbsenceRecordedData = { userId, startDate, endDate, working: result.working === true, details: note };
-  const proposal = escalationProposal(batch, writeAccess, "absence");
+  const proposal = reported ? null : escalationProposal(batch, writeAccess, "absence");
   const asked = proposal !== null && (await postEscalationQuestion(batch.channelId, message, node, proposal, writeAccess, key, absence));
   await sendEvent(asked ? EVENTS.absenceAsked : EVENTS.absenceRecorded, absence);
 }

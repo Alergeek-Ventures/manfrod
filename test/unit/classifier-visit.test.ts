@@ -22,6 +22,7 @@ const { classifierRules, MEMORY_ACTIONS } = await import("../../lib/memory/actio
 const {
   parseBulkResponse,
   absenceFreesDesks,
+  absenceSubject,
   PRESENCE_REACTIONS,
   presenceFromResult,
   recordAnnouncedVisit,
@@ -227,6 +228,27 @@ describe("create_absence and desks", () => {
     expect(absenceFreesDesks({ working: false })).toBe(true);
     expect(absenceFreesDesks({})).toBe(true);
     expect(absenceFreesDesks({ working: true })).toBe(false);
+  });
+});
+
+describe("absenceSubject", () => {
+  const resolve = async (name: string) => ({ Szymon: "szymon-id", Konrad: "konrad-id" })[name] ?? null;
+
+  it("records an absence for the author when nobody else is named", async () => {
+    expect(await absenceSubject({ people: null }, "konrad-id", resolve)).toEqual({ userId: "konrad-id", reported: false });
+  });
+
+  it("records an absence someone else reports for the person who is away, not for the author", async () => {
+    expect(await absenceSubject({ people: ["Szymon"] }, "konrad-id", resolve)).toEqual({ userId: "szymon-id", reported: true });
+  });
+
+  it("treats the author naming themselves as their own absence", async () => {
+    expect(await absenceSubject({ people: ["Konrad"] }, "konrad-id", resolve)).toEqual({ userId: "konrad-id", reported: false });
+  });
+
+  it("skips an absence when the person can't be resolved or several are named", async () => {
+    expect(await absenceSubject({ people: ["Nieznany"] }, "konrad-id", resolve)).toBeNull();
+    expect(await absenceSubject({ people: ["Szymon", "Konrad"] }, "konrad-id", resolve)).toBeNull();
   });
 });
 
