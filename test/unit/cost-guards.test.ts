@@ -22,8 +22,13 @@ describe("recurring reminder interval", () => {
     expect(validateCron("0,10 9 * * *")).toMatch(/once an hour/);
     expect(validateCron("*/30 * * * *")).toMatch(/once an hour/);
     expect(validateCron("0,30 8 * * *")).toMatch(/once an hour/);
-    expect(validateCron("0 8-20 * * *")).toBeNull();
     expect(validateCron("0 8 * * *")).toBeNull();
+  });
+
+  it("rejects schedules that run more than four times a day", () => {
+    expect(validateCron("0 8-20 * * *")).toMatch(/up to 13 times a day/);
+    expect(validateCron("0 8,12,16,20 * * *")).toBeNull();
+    expect(validateCron("0 9,15 * * 1-5")).toBeNull();
   });
 
   it("counts the most runs a schedule has in one day", () => {

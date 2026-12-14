@@ -7,7 +7,7 @@ import { db, tables } from "./db/index.ts";
 import { EVENTS, sendEvent } from "./inngest/client.ts";
 import { agentRuntime, type HandoffAuth } from "./inngest/runtime.ts";
 import { logger } from "./log.ts";
-import { THREAD_REUSE_DAYS } from "./proactive-limits.ts";
+import { RECURRING_KEY_PREFIX, THREAD_REUSE_DAYS } from "./proactive-limits.ts";
 import { deleteMessage, post } from "./slack/api.ts";
 
 const { proactiveThreads } = tables;
@@ -95,7 +95,9 @@ export async function keyedThread(channel: string, key: string): Promise<string 
       and(
         eq(proactiveThreads.channelId, channel),
         eq(proactiveThreads.threadKey, key),
-        gte(proactiveThreads.insertedAt, sql`timezone('UTC'::text, now()) - make_interval(days => ${THREAD_REUSE_DAYS})`),
+        key.startsWith(RECURRING_KEY_PREFIX)
+          ? undefined
+          : gte(proactiveThreads.insertedAt, sql`timezone('UTC'::text, now()) - make_interval(days => ${THREAD_REUSE_DAYS})`),
       ),
     )
     .orderBy(desc(proactiveThreads.lastPostedAt))

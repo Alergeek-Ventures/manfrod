@@ -8,6 +8,7 @@ const log = logger("ProactiveBudget");
 export const DAILY_POSTS_PER_RECIPIENT = 6;
 export const JOB_POST_GAP_MINUTES = 50;
 export const THREAD_REUSE_DAYS = 7;
+export const RECURRING_KEY_PREFIX = "recurring:";
 const POST_HISTORY_HOURS = 48;
 
 const since = (minutes: number) => sql`timezone('UTC'::text, now()) - make_interval(mins => ${minutes})`;

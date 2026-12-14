@@ -13,6 +13,7 @@ const { recurringReminders, users } = tables;
 export type ReminderWithUser = RecurringReminder & { user: User | null };
 
 export const MIN_INTERVAL_MINUTES = 60;
+export const MAX_RUNS_PER_DAY = 4;
 const INTERVAL_SAMPLE_RUNS = 48;
 const DAYS_SAMPLED = 7;
 
@@ -25,8 +26,15 @@ export function validateCron(cron: string): string | null {
   }
   const runs = schedule.nextRuns(INTERVAL_SAMPLE_RUNS);
   const shortest = runs.slice(1).reduce((min, run, index) => Math.min(min, run.getTime() - runs[index].getTime()), Infinity);
-  return shortest < MIN_INTERVAL_MINUTES * 60_000
-    ? `runs more often than once an hour; each run is a full agent turn, so pick a sparser schedule`
+  if (shortest < MIN_INTERVAL_MINUTES * 60_000)
+    return `runs more often than once an hour; each run is a full agent turn, so pick a sparser schedule`;
+  return frequencyError(cron);
+}
+
+export function frequencyError(cron: string, timezone = "Europe/Warsaw"): string | null {
+  const runs = maxRunsPerDay(cron, timezone);
+  return runs > MAX_RUNS_PER_DAY
+    ? `runs up to ${runs} times a day, more than ${MAX_RUNS_PER_DAY}; each run is a full agent turn. For work at exact times (e.g. right before each person's deadline), run once a day and have that run schedule schedule-followup-check calls with working_hours in the job's thread`
     : null;
 }
 

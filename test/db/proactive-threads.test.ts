@@ -121,18 +121,23 @@ describe.skipIf(!enabled)("proactive threads", () => {
     expect(unkeyed.sent[0].target).toEqual({ channelId: channel });
   });
 
-  it("starts a fresh thread once the job's thread is a week old, even if it is still busy", async () => {
+  it("keeps a recurring job in its thread for good, but starts a fresh thread for a skill once it is a week old", async () => {
     const user = await person();
     const channel = user.slackDmChannelId!;
-    const opened = await proactive.openProactiveThread(channel, run1, "x");
-    if (!opened.ok) throw new Error(opened.error);
-    expect(await proactive.keyedThread(channel, "recurring:r1")).toBe(opened.threadTs);
+    const job = await proactive.openProactiveThread(channel, run1, "x");
+    const skill = await proactive.openProactiveThread(channel, { ...run1, key: "skill:s1" }, "y");
+    if (!job.ok) throw new Error(job.error);
+    if (!skill.ok) throw new Error(skill.error);
     await db
       .update(tables.proactiveThreads)
       .set({ insertedAt: sql`timezone('UTC'::text, now()) - interval '8 days'` })
-      .where(and(eq(tables.proactiveThreads.channelId, channel), eq(tables.proactiveThreads.threadTs, opened.threadTs)));
-    await proactive.touchProactiveThread(channel, opened.threadTs);
-    expect(await proactive.keyedThread(channel, "recurring:r1")).toBeNull();
+      .where(
+        and(eq(tables.proactiveThreads.channelId, channel), inArray(tables.proactiveThreads.threadTs, [job.threadTs, skill.threadTs])),
+      );
+    await proactive.touchProactiveThread(channel, job.threadTs);
+    await proactive.touchProactiveThread(channel, skill.threadTs);
+    expect(await proactive.keyedThread(channel, "recurring:r1")).toBe(job.threadTs);
+    expect(await proactive.keyedThread(channel, "skill:s1")).toBeNull();
   });
 
   it("never reuses another person's thread for the same job", async () => {

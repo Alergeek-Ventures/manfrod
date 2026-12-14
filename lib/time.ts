@@ -163,3 +163,13 @@ export function timeFromSeconds(totalSeconds: number): string {
 export function slackTsToDate(ts: string): Date {
   return new Date(Math.trunc(Number.parseFloat(ts)) * 1000);
 }
+
+export const WORKING_HOURS = { start: 8, end: 20 };
+
+export function withinWorkingHours(date: Date, timeZone: string = TIMEZONE): Date {
+  const { hour } = zonedParts(date, timeZone);
+  if (hour >= WORKING_HOURS.start && hour < WORKING_HOURS.end) return date;
+  const day = dateIsoInZone(date, timeZone);
+  const start = `${pad(WORKING_HOURS.start)}:00`;
+  return zonedToUtc(hour < WORKING_HOURS.start ? day : addDays(day, 1), start, timeZone);
+}

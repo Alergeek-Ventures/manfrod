@@ -6,6 +6,7 @@ import { AT_DOC, displayDate, dmThread, parseAt, shortHash } from "../lib/remind
 import { defineManfrodTool } from "../lib/define-tool.ts";
 import { conversationThread, PENDING_THREAD_NOTE } from "../lib/run-thread.ts";
 import { addPendingBinding } from "../../lib/proactive-bindings.ts";
+import { WORKING_HOURS, withinWorkingHours } from "../../lib/time.ts";
 
 async function followupThread(
   ctx: ToolCtx,
@@ -26,10 +27,17 @@ export default defineManfrodTool({
   inputSchema: z.object({
     instructions: z.string().describe("Full instructions for that future turn — what to check and how to react"),
     at: z.string().describe(AT_DOC),
+    working_hours: z
+      .boolean()
+      .optional()
+      .describe(
+        `Set when the follow-up will message people: a time before ${WORKING_HOURS.start}:00 moves to ${WORKING_HOURS.start}:00 that day and a time from ${WORKING_HOURS.end}:00 on moves to ${WORKING_HOURS.start}:00 the next day (Warsaw time)`,
+      ),
   }),
-  async execute({ instructions, at }, ctx, runtime) {
-    const scheduledAt = parseAt(at);
-    if (!scheduledAt) return "Invalid datetime. Use ISO8601 UTC like '2026-02-04T14:00:00Z'";
+  async execute({ instructions, at, working_hours }, ctx, runtime) {
+    const requested = parseAt(at);
+    if (!requested) return "Invalid datetime. Use ISO8601 UTC like '2026-02-04T14:00:00Z'";
+    const scheduledAt = working_hours ? withinWorkingHours(requested) : requested;
     if (scheduledAt <= new Date()) return "Cannot schedule a follow-up in the past. Provide a future datetime.";
     const thread = await followupThread(ctx, runtime);
     const { job } = await enqueue(
@@ -43,6 +51,7 @@ export default defineManfrodTool({
       { scheduledAt },
     );
     if (thread.pendingRun) await addPendingBinding(thread.pendingRun, { jobId: job!.id });
-    return `Follow-up check scheduled (job #${job!.id}) for ${displayDate(scheduledAt)}.${thread.pendingRun ? ` ${PENDING_THREAD_NOTE}` : ""}`;
+    const moved = scheduledAt.getTime() !== requested.getTime() ? ` (moved into working hours from ${displayDate(requested)})` : "";
+    return `Follow-up check scheduled (job #${job!.id}) for ${displayDate(scheduledAt)}${moved}.${thread.pendingRun ? ` ${PENDING_THREAD_NOTE}` : ""}`;
   },
 });

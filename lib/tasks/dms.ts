@@ -1,11 +1,12 @@
-import { and, desc, eq, gte, isNull } from "drizzle-orm";
+import { and, asc, desc, eq, gte, isNull } from "drizzle-orm";
 import { isSystemUser } from "../accounts.ts";
+import { formatLocal } from "../time.ts";
 import { db, tables } from "../db/index.ts";
 import type { SentDm, User } from "../db/schema.ts";
 import { isEnabled } from "../nudges/store.ts";
 import { channelHistory, deactivatedSlackIds, listFullThread, post } from "../slack/api.ts";
 
-const { sentDms } = tables;
+const { sentDms, users } = tables;
 
 export const DM_COOLDOWN_MINUTES = 120;
 
@@ -36,6 +37,7 @@ export async function sendDm(input: {
   senderUserId: string | null;
   taskId: string | null;
   text: string;
+  origin?: { channelId: string; threadTs: string } | null;
 }): Promise<{ ok: true; ts: string } | { ok: false; error: string }> {
   const result = await post("chat.postMessage", { channel: input.recipient.slackDmChannelId, text: input.text });
   if (!result.ok) return { ok: false, error: result.error };
@@ -47,6 +49,8 @@ export async function sendDm(input: {
     channelId: input.recipient.slackDmChannelId,
     messageTs: ts,
     text: input.text,
+    originChannelId: input.origin?.channelId ?? null,
+    originThreadTs: input.origin?.threadTs ?? null,
   });
   return { ok: true, ts };
 }
@@ -64,4 +68,44 @@ export async function repliesSince(dm: SentDm, slackUserId: string): Promise<str
     .filter((message) => !seen.has(message.ts) && seen.add(message.ts))
     .sort((a, b) => Number(a.ts) - Number(b.ts))
     .map((message) => String(message.text ?? ""));
+}
+
+const THREAD_DM_LOOKBACK_DAYS = 7;
+const THREAD_DM_LIMIT = 12;
+const DM_TEXT_CHARS = 200;
+const REPLY_CHARS = 400;
+
+const clip = (text: string, max: number) => (text.length > max ? `${text.slice(0, max - 1)}…` : text);
+
+export async function threadDmsPrompt(sessionKey: string | null): Promise<string> {
+  if (!sessionKey) return "";
+  const [channelId, threadTs] = sessionKey.split(":");
+  if (!channelId || !threadTs) return "";
+  const since = new Date(Date.now() - THREAD_DM_LOOKBACK_DAYS * 86_400_000);
+  const rows = await db
+    .select({ dm: sentDms, name: users.name, slackId: users.slackId })
+    .from(sentDms)
+    .innerJoin(users, eq(users.id, sentDms.recipientUserId))
+    .where(
+      and(
+        eq(sentDms.originChannelId, channelId),
+        eq(sentDms.originThreadTs, threadTs),
+        isNull(sentDms.taskId),
+        gte(sentDms.insertedAt, since),
+      ),
+    )
+    .orderBy(asc(sentDms.insertedAt))
+    .limit(THREAD_DM_LIMIT);
+  if (rows.length === 0) return "";
+  const lines = await Promise.all(
+    rows.map(async ({ dm, name, slackId }) => {
+      const replies = await repliesSince(dm, slackId);
+      const answer =
+        replies.length > 0 ? `replied: ${replies.map((reply) => `"${clip(reply, REPLY_CHARS)}"`).join(" / ")}` : "no reply yet";
+      return `- ${name ?? slackId} <@${slackId}>, ${formatLocal(dm.insertedAt)}, you wrote: "${clip(dm.text, DM_TEXT_CHARS)}" — ${answer}`;
+    }),
+  );
+  return `[Direct messages you sent from this thread in the last ${THREAD_DM_LOOKBACK_DAYS} days, with their replies]
+${lines.join("\n")}
+Use these replies: never ask someone again for what they already answered, and write down what the work here needs.`;
 }

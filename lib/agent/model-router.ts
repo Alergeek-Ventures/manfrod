@@ -9,6 +9,7 @@ import { jevEnabled, jevModel } from "../llm/jev.ts";
 const log = logger("ModelRouter");
 
 export const CONTEXT_WINDOW_TOKENS = 272_000;
+const BACKGROUND_CONTEXT_WINDOW_TOKENS = 160_000;
 const TRANSCRIPT_MESSAGES = 6;
 const MESSAGE_LIMIT = 1_200;
 
@@ -110,7 +111,7 @@ export async function routeStep(sessionId: string, messages: readonly ModelMessa
       }),
       middleware: singleToolResultBreakpoint,
     }),
-    modelContextWindowTokens: CONTEXT_WINDOW_TOKENS,
+    modelContextWindowTokens: ROUTED_KINDS.has(kind) ? CONTEXT_WINDOW_TOKENS : BACKGROUND_CONTEXT_WINDOW_TOKENS,
     modelOptions: { promptCache: { anthropic: {} } },
   };
 }
