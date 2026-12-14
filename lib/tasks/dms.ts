@@ -55,8 +55,13 @@ export async function taskDms(taskId: string): Promise<SentDm[]> {
   return db.select().from(sentDms).where(eq(sentDms.taskId, taskId)).orderBy(desc(sentDms.insertedAt)).limit(30);
 }
 
-export async function repliedSince(dm: SentDm, slackUserId: string): Promise<boolean> {
+export async function repliesSince(dm: SentDm, slackUserId: string): Promise<string[]> {
   const later = (await channelHistory(dm.channelId, dm.messageTs, 50)) ?? [];
   const thread = (await listFullThread(dm.channelId, dm.messageTs, 50)) ?? [];
-  return [...later, ...thread].some((message) => message.user === slackUserId && Number(message.ts) > Number(dm.messageTs));
+  const seen = new Set<string>();
+  return [...later, ...thread]
+    .filter((message) => message.user === slackUserId && Number(message.ts) > Number(dm.messageTs))
+    .filter((message) => !seen.has(message.ts) && seen.add(message.ts))
+    .sort((a, b) => Number(a.ts) - Number(b.ts))
+    .map((message) => String(message.text ?? ""));
 }
