@@ -7,6 +7,7 @@ import { db, tables } from "./db/index.ts";
 import { EVENTS, sendEvent } from "./inngest/client.ts";
 import { agentRuntime, type HandoffAuth } from "./inngest/runtime.ts";
 import { logger } from "./log.ts";
+import { readOnlyAccess } from "./memory/access.ts";
 import { THREAD_REUSE_DAYS } from "./proactive-limits.ts";
 import { deleteMessage, post } from "./slack/api.ts";
 
@@ -68,6 +69,19 @@ export interface ProactiveOptions {
   attributes?: Record<string, string | string[]>;
 }
 
+export async function proactiveAccess(
+  userId: string,
+  channelId: string,
+  attributes: Record<string, string | string[]> = {},
+): Promise<{ readableLevels: string[]; writeAccess: string[] }> {
+  const kept = (value: string | string[] | undefined) => (Array.isArray(value) && value.length > 0 ? value : null);
+  const readableLevels = kept(attributes.readableLevels);
+  const writeAccess = kept(attributes.writeAccess);
+  if (readableLevels && writeAccess) return { readableLevels, writeAccess };
+  const resolved = await readOnlyAccess(userId, channelId);
+  return { readableLevels: readableLevels ?? resolved.readableLevels, writeAccess: writeAccess ?? resolved.writeAccess };
+}
+
 export function proactiveAuth(
   userId: string,
   slackUserId: string,
@@ -108,10 +122,11 @@ export async function deliverProactive(userId: string, prompt: string, options: 
   if (!user?.slackDmChannelId) return { ok: false, error: "no_dm_channel" };
   const channelId = user.slackDmChannelId;
   const threadTs = options.key ? await keyedThread(channelId, options.key) : null;
+  const attributes = { ...options.attributes, ...(await proactiveAccess(userId, channelId, options.attributes)) };
   await agentRuntime().sendToSlack(
     threadTs ? { channelId, threadTs } : { channelId },
     prompt,
-    proactiveAuth(userId, user.slackId, { channelId, threadTs }, { ...options, titleSource: options.titleSource ?? prompt }),
+    proactiveAuth(userId, user.slackId, { channelId, threadTs }, { ...options, attributes, titleSource: options.titleSource ?? prompt }),
   );
   return { ok: true };
 }
@@ -125,7 +140,8 @@ export async function continueProactive(
   const continued = { ...options, capped: false };
   const user = await getUser(userId);
   if (!user?.slackDmChannelId || user.slackDmChannelId !== thread.channelId) return deliverProactive(userId, prompt, continued);
-  await agentRuntime().sendToSlack(thread, prompt, proactiveAuth(userId, user.slackId, thread, continued));
+  const attributes = { ...continued.attributes, ...(await proactiveAccess(userId, thread.channelId, continued.attributes)) };
+  await agentRuntime().sendToSlack(thread, prompt, proactiveAuth(userId, user.slackId, thread, { ...continued, attributes }));
   return { ok: true };
 }
 

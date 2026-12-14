@@ -19,7 +19,8 @@ import { addDays, isValidIsoDate, localToday, weekdayName, withWeekday } from ".
 import { embedQuery } from "../voyage.ts";
 import { clientIdForProject, ensureMembership, getActiveMapping, isPrivate, privateLevel } from "./access.ts";
 import { detect, ensureMapping } from "./channel-detector.ts";
-import { createLink, createNode, deleteLinkAs, deleteNodeAs, escalateNoteAccess } from "./nodes.ts";
+import { safeErrorSummary } from "./errors.ts";
+import { createLink, createNode, deleteLinkAs, deleteNodeAs, escalateNoteAccess, ValidationError } from "./nodes.ts";
 import { lastAssistantMessageBefore, lastSentDmBefore, newestPrior } from "./messages.ts";
 import { listProjects } from "./projects.ts";
 import {
@@ -229,10 +230,16 @@ async function doClassifyBatch(messages: BufferedMessage[], batch: Batch) {
     try {
       await dispatchAction(action, result, message, batch, messageWriteAccess(batch, message));
     } catch (error) {
-      log.error(`Classifier ${action} failed: ${(error as Error).message}`);
+      log.error(
+        `Classifier ${action} failed: ${failureContext(channelId, message, authorId(batch, message), messageWriteAccess(batch, message), pending.flag !== null)} error=${safeErrorSummary(error)}`,
+      );
     }
     await runOps(pending.ops);
   }
+}
+
+function failureContext(channelId: string, message: BufferedMessage, userId: string | null, writeAccess: string[], agentFlagged: boolean) {
+  return `channel=${channelId} ts=${message.ts} user=${userId ?? "unknown"} writeAccess=${JSON.stringify(writeAccess)} agentFlagged=${agentFlagged}`;
 }
 
 function messageWriteAccess(batch: Batch, message: BufferedMessage) {
@@ -285,14 +292,21 @@ async function createMemory(result: Result, message: BufferedMessage, batch: Bat
     log.debug(`Classifier create_memory: skipping — user ${message.user} not in system`);
     return;
   }
-  let embedding: number[];
+  let embedding: number[] | null = null;
   try {
-    embedding = await embedQuery(note);
+    embedding = await embedQuery(note).catch(() => embedQuery(note));
   } catch (error) {
-    log.error(`Classifier embed error: ${(error as Error).message}`);
-    return;
+    log.error(
+      `Classifier embed error, saving the note without an embedding: ${failureContext(batch.channelId, message, userId, writeAccess, result.flagged === true)} error=${safeErrorSummary(error)}`,
+    );
   }
-  await createNode(userId, writeAccess, { content: note, embedding, projectId: noteProjectId(batch.projects, batch.projectId, result) });
+  const attrs = { content: note, embedding, projectId: noteProjectId(batch.projects, batch.projectId, result) };
+  try {
+    await createNode(userId, writeAccess, attrs);
+  } catch (error) {
+    if (error instanceof ValidationError) throw error;
+    await createNode(userId, writeAccess, attrs);
+  }
 }
 
 async function createAbsence(result: Result, message: BufferedMessage, batch: Batch, messageAccess: string[]) {
@@ -336,7 +350,7 @@ async function releaseAbsenceDesks(userId: string, startDate: string, endDate: s
   try {
     await releaseAwayDays(userId, visitDates(startDate, endDate));
   } catch (error) {
-    log.warn(`Classifier create_absence: refreshing desk plans failed: ${(error as Error).message}`);
+    log.warn(`Classifier create_absence: refreshing desk plans failed: ${safeErrorSummary(error)}`);
   }
 }
 
@@ -475,7 +489,7 @@ async function askHuman(result: Result, message: BufferedMessage, batch: Batch, 
     });
     await postEscalationQuestion(batch.channelId, message, node, proposal, writeAccess, null, null);
   } catch (error) {
-    log.info(`Classifier ask_human skipped for ${batch.channelId}: ${(error as Error).message}`);
+    log.info(`Classifier ask_human skipped for ${batch.channelId}: ${safeErrorSummary(error)}`);
   }
 }
 
@@ -486,7 +500,7 @@ async function createAbsenceNode(userId: string, access: string[], note: string,
     const embedding = await embedQuery(note);
     return await createNode(userId, access, { content: note, embedding, projectId: batch.projectId });
   } catch (error) {
-    log.error(`Classifier create_absence node error: ${(error as Error).message}`);
+    log.error(`Classifier create_absence node error: ${safeErrorSummary(error)}`);
     return null;
   }
 }
@@ -506,7 +520,7 @@ async function runOps(ops: PendingOp[]) {
     try {
       await runOp(op);
     } catch (error) {
-      log.error(`Classifier pending op ${op.op} failed: ${(error as Error).message}`);
+      log.error(`Classifier pending op ${op.op} failed: ${safeErrorSummary(error)}`);
     }
   }
 }
@@ -716,7 +730,7 @@ async function applyEscalation(levels: string[], payload: ConfirmationPayload): 
       try {
         await addAccess(payload.fact_key, level);
       } catch (error) {
-        log.warn(`Classifier widen_fact_access failed for ${payload.fact_key}: ${(error as Error).message}`);
+        log.warn(`Classifier widen_fact_access failed for ${payload.fact_key}: ${safeErrorSummary(error)}`);
       }
     }
     const base = isPrivate(writeAccess) ? [...writeAccess, "internal"] : writeAccess;
