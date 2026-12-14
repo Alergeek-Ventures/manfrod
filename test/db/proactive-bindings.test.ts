@@ -18,6 +18,8 @@ vi.mock("../../lib/slack/api.ts", async (original) => ({
   post: mocks.post,
   setTitle: vi.fn(async () => ({ ok: true, body: {} })),
   deleteMessage: vi.fn(async () => ({ ok: true, body: {} })),
+  listFullThread: vi.fn(async () => []),
+  channelHistory: vi.fn(async () => []),
 }));
 vi.mock("../../lib/agent/titles.ts", () => ({
   threadTitle: async (text: string) => `Title: ${text.slice(0, 16)}`,

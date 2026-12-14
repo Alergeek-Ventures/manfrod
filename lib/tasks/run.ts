@@ -7,7 +7,8 @@ import { logger } from "../log.ts";
 import { deliverProactive, userAuth } from "../proactive.ts";
 import { taskThreadKey } from "../proactive-bindings.ts";
 import { formatLocal } from "../time.ts";
-import { repliedSince, taskDms } from "./dms.ts";
+import { listFullThread } from "../slack/api.ts";
+import { repliesSince, taskDms } from "./dms.ts";
 import { closeTask, getTask, isFinalCheck, markChecked, recentUpdates, scheduleCheck } from "./index.ts";
 
 const log = logger("Tasks");
@@ -16,18 +17,30 @@ export interface Contact {
   name: string;
   slackId: string;
   at: Date;
-  replied: boolean;
+  replies: string[];
 }
+
+export interface ThreadLine {
+  author: string;
+  text: string;
+}
+
+const REPLY_CHARS = 500;
+const THREAD_LINES = 15;
+const THREAD_CHARS = 400;
+
+const clip = (text: string, max: number) => (text.length > max ? `${text.slice(0, max - 1)}…` : text);
 
 export function checkPrompt(input: {
   task: AgentTask;
   owner: Pick<User, "name" | "slackId">;
   updates: Pick<AgentTaskUpdate, "content" | "insertedAt">[];
   contacts: Contact[];
+  thread?: ThreadLine[];
   final: boolean;
   language: string;
 }): string {
-  const { task, owner, updates, contacts, final, language } = input;
+  const { task, owner, updates, contacts, thread = [], final, language } = input;
   const postHere = task.threadTs
     ? `post-slack-message with channel ${task.channelId} and thread_ts ${task.threadTs}`
     : `your final reply, which opens the task's thread in ${owner.name ?? "the owner"}'s direct messages`;
@@ -37,7 +50,11 @@ export function checkPrompt(input: {
       ? `\nDirect messages you sent for this task:\n${contacts
           .map(
             (contact) =>
-              `- ${contact.name} <@${contact.slackId}>, ${formatLocal(contact.at)}: ${contact.replied ? "replied since" : "no reply yet"}`,
+              `- ${contact.name} <@${contact.slackId}>, ${formatLocal(contact.at)}: ${
+                contact.replies.length > 0
+                  ? `replied since: ${contact.replies.map((reply) => `"${clip(reply, REPLY_CHARS)}"`).join(" / ")}`
+                  : "no reply yet"
+              }`,
           )
           .join("\n")}\n`
       : "";
@@ -54,8 +71,12 @@ Plan and working notes: ${task.plan ?? "(none)"}
 
 Progress so far, oldest first:
 ${progress}
-${dms}
-1. Find out where things stand with your tools. This run doesn't include the thread's messages: read-slack-thread reads them when you need them.
+${dms}${
+    thread.length > 0
+      ? `\nLatest messages in the task's thread, oldest first:\n${thread.map((line) => `- ${line.author}: ${clip(line.text, THREAD_CHARS)}`).join("\n")}\n`
+      : ""
+  }
+1. Find out where things stand. The replies and thread messages above are current; read-slack-thread reads the whole thread when you need more, and use your tools for anything else. Never ask someone again for what their reply above already says.
 2. If the success criterion is met, or ${owner.name ?? "the person who asked"} said it is done or no longer needed, close it with update-task (status done or cancelled, with the outcome) and post a short summary in the thread with ${postHere}.
 3. Otherwise take the next useful step with the tools you have: ${postHere}, send-dm to the specific people you are waiting for, or anything else that moves it forward. Before nudging someone, check their messages since you or others asked (re-read this thread with read-slack-thread, the DM you sent them, and channels or threads where they may have handled it); if they already answered or did it, note that with update-task instead of nudging. Nudge a person in the thread or by DM, not both, and don't repeat a nudge unless enough time has passed. Don't chase people whose answer your plan or notes already hold: no reply means it stands, unless ${owner.name ?? "the person who asked"} wants it confirmed explicitly. Never contact people whose Slack account is deactivated.
 4. If you seem to lack a tool, an integration or access, check your tool list first. When an integration exists but is missing for someone or read-only, its tool result names the setup step (e.g. /linear-status for Linear): ask someone who can do it (in the thread with ${postHere}, or by send-dm). Only when no tool, integration or setup step covers it, call request-capability with this task id instead of giving up or pretending.
@@ -68,6 +89,15 @@ ${
 }The only way to write in the thread is ${postHere}; use it only for something people there should read now, and write it in ${language}. Never post there that nothing happened, that nobody answered yet, when you will check again, or comments on your own earlier messages; keep that in the update-task progress note and post nothing.`;
 }
 
+async function threadOf(task: AgentTask): Promise<ThreadLine[]> {
+  if (!task.threadTs) return [];
+  const messages = (await listFullThread(task.channelId, task.threadTs)) ?? [];
+  return messages.slice(-THREAD_LINES).map((message) => ({
+    author: message.user ? `<@${message.user}>` : "Manfrod",
+    text: String(message.text ?? ""),
+  }));
+}
+
 async function contactsOf(task: AgentTask): Promise<Contact[]> {
   const contacts: Contact[] = [];
   for (const dm of await taskDms(task.id)) {
@@ -77,7 +107,7 @@ async function contactsOf(task: AgentTask): Promise<Contact[]> {
       name: recipient.name ?? recipient.id,
       slackId: recipient.slackId,
       at: dm.insertedAt,
-      replied: await repliedSince(dm, recipient.slackId),
+      replies: await repliesSince(dm, recipient.slackId),
     });
   }
   return contacts.reverse();
@@ -99,6 +129,7 @@ export async function runTaskCheck(taskId: string): Promise<void> {
     owner,
     updates: await recentUpdates(task.id),
     contacts: await contactsOf(task),
+    thread: await threadOf(task),
     final,
     language: (await channelLanguage(task.channelId)).name,
   });

@@ -62,7 +62,7 @@ describe("checkPrompt", () => {
       task: task(),
       owner,
       updates: [{ content: "Asked in the thread", insertedAt: new Date("2026-10-29T11:22:00Z") }],
-      contacts: [{ name: "Konrad", slackId: "U2", at: new Date("2026-10-29T12:00:00Z"), replied: false }],
+      contacts: [{ name: "Konrad", slackId: "U2", at: new Date("2026-10-29T12:00:00Z"), replies: [] }],
       final: false,
       language: "Polish",
     });
@@ -75,6 +75,21 @@ describe("checkPrompt", () => {
     expect(prompt).toContain("no reply means it stands, unless Franek wants it confirmed explicitly");
     expect(prompt).toContain("Never post there that nothing happened");
     expect(prompt).toContain("if they already answered or did it, note that with update-task instead of nudging");
+  });
+
+  it("quotes what people replied and the latest thread messages", () => {
+    const prompt = checkPrompt({
+      task: task(),
+      owner,
+      updates: [],
+      contacts: [{ name: "Mateusz", slackId: "U3", at: new Date("2026-10-29T12:00:00Z"), replies: ["Limit resetuje się w czwartek"] }],
+      thread: [{ author: "<@U1>", text: "Mateusz już odpisał w DM" }],
+      final: false,
+      language: "Polish",
+    });
+    expect(prompt).toContain('replied since: "Limit resetuje się w czwartek"');
+    expect(prompt).toContain("- <@U1>: Mateusz już odpisał w DM");
+    expect(prompt).toContain("Never ask someone again for what their reply above already says");
   });
 
   it("tells the last check to close the task", () => {
