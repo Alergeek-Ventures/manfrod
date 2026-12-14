@@ -883,8 +883,11 @@ export const sentDms = pgTable("sent_dms", {
 	messageTs: text("message_ts").notNull(),
 	text: text().notNull(),
 	insertedAt: timestamp("inserted_at", { mode: 'date' }).default(sql`timezone('UTC'::text, now())`).notNull(),
+	originChannelId: text("origin_channel_id"),
+	originThreadTs: text("origin_thread_ts"),
 }, (table) => [
 	index("sent_dms_channel_index").using("btree", table.channelId.asc().nullsLast().op("text_ops"), table.insertedAt.asc().nullsLast().op("timestamp_ops")),
+	index("sent_dms_origin_index").using("btree", table.originChannelId.asc().nullsLast().op("text_ops"), table.originThreadTs.asc().nullsLast().op("text_ops"), table.insertedAt.asc().nullsLast().op("timestamp_ops")).where(sql`(origin_thread_ts IS NOT NULL)`),
 	index("sent_dms_task_index").using("btree", table.taskId.asc().nullsLast().op("uuid_ops")),
 ]);
 

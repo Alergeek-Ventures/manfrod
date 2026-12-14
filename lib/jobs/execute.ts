@@ -7,6 +7,7 @@ import { logger } from "../log.ts";
 import { builtinProviders, ensureValidToken, getConnection } from "../mcp/index.ts";
 import { getRecurringReminder } from "../memory/reminders.ts";
 import { continueProactive, deliverProactive } from "../proactive.ts";
+import { RECURRING_KEY_PREFIX } from "../proactive-limits.ts";
 import { get as getRoutine } from "../routines.ts";
 import { runTaskCheck } from "../tasks/run.ts";
 import { formatLocal } from "../time.ts";
@@ -64,7 +65,10 @@ async function runRecurringReminder(args: Record<string, string>) {
     return;
   }
   const prompt = `[Recurring Reminder: ${reminder.name}]\n\n${reminder.instructions}`.trim();
-  await sendProactiveOrThrow(userId, prompt, `recurring:${reminder.name}`, { kind: "trigger", key: `recurring:${reminder.id}` });
+  await sendProactiveOrThrow(userId, prompt, `recurring:${reminder.name}`, {
+    kind: "trigger",
+    key: `${RECURRING_KEY_PREFIX}${reminder.id}`,
+  });
 }
 
 async function runOneTimeTrigger(args: Record<string, string>) {

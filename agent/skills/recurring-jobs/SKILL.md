@@ -17,12 +17,21 @@ If the user wants a single one-off nudge at a specific moment instead
 ("przypomnij mi jutro o 10 o spotkaniu") → that's `set-reminder`
 / `list-reminders` / `cancel-reminder`, not this.
 
-A recurring job never ends on its own and each run knows nothing about the
-previous ones. Something that should stop once a goal is reached ("check
-every day until the client answers", "chase everyone until they reply") is a
-long-running task (`create-task`), not this. Both together are common: a job
-that every Friday asks a channel for something and starts a task to collect
-the answers.
+A recurring job never ends on its own. All its runs continue in one thread
+in the owner's DM, so a run sees what earlier runs did (older history is
+summarized), and replies to DMs it sent show up in its later runs.
+Something that should stop once a goal is reached ("check every day until
+the client answers") is a long-running task (`create-task`), not this. Both
+together are common: a job that every Friday asks a channel for something
+and starts a task to collect the answers.
+
+A job runs at most four times a day. When something has to happen at a
+different time for each person ("ask each person right before their limit
+resets"), run the job once a day and have that run call
+`schedule-followup-check` with `working_hours: true` for each person due
+before the next run: the follow-up fires in the job's thread at that time,
+moved to 8:00 when it falls at night, and sends that one person a DM. Never
+run a job every hour to check whether it is time yet.
 
 ## Setting one up
 
@@ -46,9 +55,9 @@ Confirm briefly with the schedule in human terms ("OK, codziennie o 8:00").
 
 ## Writing the instructions
 
-Each run starts from nothing but these instructions, in a new thread in the
-owner's DM, weeks after this conversation. Write them so that run can act
-without guessing:
+Each run gets these instructions in the job's thread in the owner's DM,
+weeks after this conversation. Write them so that run can act without
+guessing:
 
 - **Self-contained.** Who asked and why, channel IDs, people with their
   Slack IDs and what applies to each of them. Freeze only what the user
