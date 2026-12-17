@@ -1,10 +1,10 @@
-import { and, asc, desc, eq, gte, isNull } from "drizzle-orm";
+import { and, desc, eq, gte, isNull } from "drizzle-orm";
 import { isSystemUser } from "../accounts.ts";
 import { formatLocal } from "../time.ts";
 import { db, tables } from "../db/index.ts";
 import type { SentDm, User } from "../db/schema.ts";
 import { isEnabled } from "../nudges/store.ts";
-import { channelHistory, deactivatedSlackIds, listFullThread, post } from "../slack/api.ts";
+import { channelHistory, deactivatedSlackIds, listFullThread, post, type SlackBody } from "../slack/api.ts";
 
 const { sentDms, users } = tables;
 
@@ -59,19 +59,54 @@ export async function taskDms(taskId: string): Promise<SentDm[]> {
   return db.select().from(sentDms).where(eq(sentDms.taskId, taskId)).orderBy(desc(sentDms.insertedAt)).limit(30);
 }
 
+const ATTACHMENT_REPLY_CHARS = 250;
+
+function attachmentNames(message: SlackBody): string[] {
+  if (!Array.isArray(message.files)) return [];
+  return message.files.map((file: SlackBody) => String(file?.name ?? file?.title ?? file?.mimetype ?? "file")).filter(Boolean);
+}
+
+async function assistantSummaryAfter(
+  channelId: string,
+  message: SlackBody,
+  slackUserId: string,
+  existing: SlackBody[],
+): Promise<string | null> {
+  const candidates =
+    message.thread_ts && message.thread_ts !== message.ts
+      ? existing
+      : ((await listFullThread(channelId, String(message.ts), 5)) ?? existing);
+  const reply = candidates
+    .filter((entry) => entry.user !== slackUserId && Number(entry.ts) > Number(message.ts) && String(entry.text ?? "").trim() !== "")
+    .sort((a, b) => Number(a.ts) - Number(b.ts))[0];
+  return reply ? clip(String(reply.text).trim(), ATTACHMENT_REPLY_CHARS) : null;
+}
+
 export async function repliesSince(dm: SentDm, slackUserId: string): Promise<string[]> {
   const later = (await channelHistory(dm.channelId, dm.messageTs, 50)) ?? [];
   const thread = (await listFullThread(dm.channelId, dm.messageTs, 50)) ?? [];
+  const combined = [...later, ...thread];
   const seen = new Set<string>();
-  return [...later, ...thread]
+  const userReplies = combined
     .filter((message) => message.user === slackUserId && Number(message.ts) > Number(dm.messageTs))
     .filter((message) => !seen.has(message.ts) && seen.add(message.ts))
-    .sort((a, b) => Number(a.ts) - Number(b.ts))
-    .map((message) => String(message.text ?? ""));
+    .sort((a, b) => Number(a.ts) - Number(b.ts));
+  return Promise.all(
+    userReplies.map(async (message) => {
+      const text = String(message.text ?? "").trim();
+      const files = attachmentNames(message);
+      if (files.length === 0) return text;
+      const base = [text, `[attachments: ${files.join(", ")}]`].filter(Boolean).join(" ");
+      const summary = await assistantSummaryAfter(dm.channelId, message, slackUserId, combined);
+      return summary ? `${base} (your reply in that DM: "${summary}")` : base;
+    }),
+  );
 }
 
 const THREAD_DM_LOOKBACK_DAYS = 7;
-const THREAD_DM_LIMIT = 12;
+const THREAD_DM_LIMIT = 20;
+const RECEIVED_DM_LOOKBACK_DAYS = 3;
+const RECEIVED_DM_LIMIT = 5;
 const DM_TEXT_CHARS = 200;
 const REPLY_CHARS = 400;
 
@@ -82,20 +117,22 @@ export async function threadDmsPrompt(sessionKey: string | null): Promise<string
   const [channelId, threadTs] = sessionKey.split(":");
   if (!channelId || !threadTs) return "";
   const since = new Date(Date.now() - THREAD_DM_LOOKBACK_DAYS * 86_400_000);
-  const rows = await db
-    .select({ dm: sentDms, name: users.name, slackId: users.slackId })
-    .from(sentDms)
-    .innerJoin(users, eq(users.id, sentDms.recipientUserId))
-    .where(
-      and(
-        eq(sentDms.originChannelId, channelId),
-        eq(sentDms.originThreadTs, threadTs),
-        isNull(sentDms.taskId),
-        gte(sentDms.insertedAt, since),
-      ),
-    )
-    .orderBy(asc(sentDms.insertedAt))
-    .limit(THREAD_DM_LIMIT);
+  const rows = (
+    await db
+      .select({ dm: sentDms, name: users.name, slackId: users.slackId })
+      .from(sentDms)
+      .innerJoin(users, eq(users.id, sentDms.recipientUserId))
+      .where(
+        and(
+          eq(sentDms.originChannelId, channelId),
+          eq(sentDms.originThreadTs, threadTs),
+          isNull(sentDms.taskId),
+          gte(sentDms.insertedAt, since),
+        ),
+      )
+      .orderBy(desc(sentDms.insertedAt))
+      .limit(THREAD_DM_LIMIT)
+  ).reverse();
   if (rows.length === 0) return "";
   const lines = await Promise.all(
     rows.map(async ({ dm, name, slackId }) => {
@@ -108,4 +145,28 @@ export async function threadDmsPrompt(sessionKey: string | null): Promise<string
   return `[Direct messages you sent from this thread in the last ${THREAD_DM_LOOKBACK_DAYS} days, with their replies]
 ${lines.join("\n")}
 Use these replies: never ask someone again for what they already answered, and write down what the work here needs.`;
+}
+
+export async function receivedDmsPrompt(channelId: string | null, currentThreadTs: string | null = null): Promise<string> {
+  if (!channelId?.startsWith("D")) return "";
+  const since = new Date(Date.now() - RECEIVED_DM_LOOKBACK_DAYS * 86_400_000);
+  const rows = (
+    await db
+      .select({ dm: sentDms, senderName: users.name })
+      .from(sentDms)
+      .leftJoin(users, eq(users.id, sentDms.senderUserId))
+      .where(and(eq(sentDms.channelId, channelId), isNull(sentDms.taskId), gte(sentDms.insertedAt, since)))
+      .orderBy(desc(sentDms.insertedAt))
+      .limit(RECEIVED_DM_LIMIT)
+  )
+    .filter(({ dm }) => !(currentThreadTs && dm.originChannelId === channelId && dm.originThreadTs === currentThreadTs))
+    .reverse();
+  if (rows.length === 0) return "";
+  const lines = rows.map(({ dm, senderName }) => {
+    const by = senderName ? ` (on behalf of ${senderName})` : "";
+    return `- ${formatLocal(dm.insertedAt)}${by}: "${clip(dm.text, DM_TEXT_CHARS)}"`;
+  });
+  return `[Direct messages you recently sent to this person]
+${lines.join("\n")}
+If their message or attachment answers one of these, treat it as the reply to that message.`;
 }

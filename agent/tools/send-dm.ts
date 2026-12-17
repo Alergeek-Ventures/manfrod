@@ -1,9 +1,11 @@
 import { z } from "zod";
 import { getUser, getUserBySlackId } from "../../lib/accounts.ts";
+import { pendingOrigin } from "../../lib/proactive-bindings.ts";
 import { SELF_REVIEW_KIND } from "../../lib/self-review/rules.ts";
 import { dmRefusal, sendDm } from "../../lib/tasks/dms.ts";
 import { canManage, getTask } from "../../lib/tasks/index.ts";
 import { defineManfrodTool } from "../lib/define-tool.ts";
+import { conversationThread } from "../lib/run-thread.ts";
 
 export default defineManfrodTool({
   keepSecretPlaceholders: true,
@@ -14,7 +16,7 @@ export default defineManfrodTool({
     text: z.string().min(1).max(3000).describe("The message, in Slack mrkdwn, in the language you use with this person"),
     task_id: z.string().optional().describe("The long-running task this message is for"),
   }),
-  async execute({ recipient, text, task_id }, ctx) {
+  async execute({ recipient, text, task_id }, ctx, runtime) {
     if (ctx.kind === SELF_REVIEW_KIND) return "Self-review can't send direct messages.";
     const person = (await getUserBySlackId(recipient.trim())) ?? (await getUser(recipient.trim()));
     if (!person) return `I don't know anyone with the ID ${recipient}; check list-team-members.`;
@@ -28,7 +30,13 @@ export default defineManfrodTool({
     }
     const refusal = await dmRefusal(person, taskId);
     if (refusal) return refusal;
-    const origin = ctx.msgCtx.channel && ctx.msgCtx.threadTs ? { channelId: ctx.msgCtx.channel, threadTs: ctx.msgCtx.threadTs } : null;
+    const thread = await conversationThread(ctx, runtime);
+    const origin =
+      thread.kind === "thread"
+        ? { channelId: thread.channelId, threadTs: thread.threadTs }
+        : thread.kind === "pending"
+          ? { channelId: thread.channelId, threadTs: pendingOrigin(thread.runId) }
+          : null;
     const sent = await sendDm({ recipient: person, senderUserId: ctx.userId, taskId, text, origin });
     return sent.ok ? `Sent to ${person.name ?? person.slackId}.` : `Could not send it: ${sent.error}`;
   },
