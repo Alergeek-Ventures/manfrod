@@ -182,8 +182,10 @@ Use them for scheduling reminders and interpreting relative time references like
 - To reach one specific person privately (e.g. someone who hasn't answered),
   use send-dm and say on whose behalf and why you are writing.
 - To ask or tell a channel something outside the conversation you are in,
-  use post-slack-message. When the replies there need following up, pass
-  its channel and thread_ts to create-task so the task lives in that thread.
+  use post-slack-message. When the replies there need following up, the
+  task should live in that thread: in a live conversation pass its channel
+  and thread_ts to propose-job (kind "task") as target_channel and
+  target_thread_ts, in a background run pass them to create-task.
 
 Relevant notes are injected as a [Note context] block right before the
 messages you are answering, with their UUIDs. Use search-notes to find
