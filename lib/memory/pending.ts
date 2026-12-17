@@ -13,6 +13,7 @@ export interface Flag {
   start_date?: string;
   end_date?: string;
   working?: boolean;
+  write_access?: string[];
 }
 
 export type PendingOp =
@@ -31,6 +32,16 @@ export async function flagMessage(channelId: string, ts: string, action: string,
     .onConflictDoUpdate({
       target: [memoryPendingOps.channelId, memoryPendingOps.ts],
       set: { flag, expiresAt: expiry(OPS_TTL_MS) },
+    });
+}
+
+export async function settleMessage(channelId: string, ts: string) {
+  await db
+    .insert(memoryPendingOps)
+    .values({ channelId, ts, flag: { action: "ignore" }, ops: [], expiresAt: expiry(OPS_TTL_MS) })
+    .onConflictDoUpdate({
+      target: [memoryPendingOps.channelId, memoryPendingOps.ts],
+      set: { flag: sql`COALESCE(${memoryPendingOps.flag}, excluded.flag)`, expiresAt: expiry(OPS_TTL_MS) },
     });
 }
 
@@ -74,11 +85,11 @@ export async function take(channelId: string | null | undefined, ts: string | nu
 }
 
 export interface ConfirmationPayload {
-  node_id: string;
+  node_id: string | null;
+  absence_ids?: string[];
   options: string[];
   preselected: string[];
   write_access: string[];
-  fact_key: string | null;
   lang: "pl" | "en";
   author_slack_id?: string;
   absence?: AbsenceRecordedData;

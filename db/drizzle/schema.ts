@@ -18,6 +18,7 @@ export const nodes = pgTable("nodes", {
 	access: varchar({ length: 255 }).array().default(sql`ARRAY['internal']::varchar[]`).notNull(),
 	projectId: uuid("project_id"),
 	timeCheckedAt: timestamp("time_checked_at", { mode: 'date' }),
+	contentUpdatedAt: timestamp("content_updated_at", { mode: 'date' }),
 }, (table) => [
 	index("nodes_access_gin_idx").using("gin", table.access.asc().nullsLast().op("array_ops")),
 	index("nodes_bm25_idx").using("bm25", table.id.asc().nullsLast().op("anyelement_bm25_ops"), table.content.asc().nullsLast().op("anyelement_bm25_ops"), table.userId.asc().nullsLast().op("anyelement_bm25_ops"), table.access.asc().nullsLast().op("anyelement_bm25_ops")).with({key_field: "id"}),
@@ -1089,4 +1090,40 @@ export const jobProposals = pgTable("job_proposals", {
 	index("job_proposals_thread_idx").using("btree", table.channelId.asc().nullsLast().op("text_ops"), table.threadTs.asc().nullsLast().op("text_ops"), table.status.asc().nullsLast().op("text_ops")),
 	check("job_proposals_kind_check", sql`kind = ANY (ARRAY['recurring'::text, 'task'::text])`),
 	check("job_proposals_status_check", sql`status = ANY (ARRAY['pending'::text, 'created'::text, 'cancelled'::text])`),
+]);
+
+export const absences = pgTable("absences", {
+	id: uuid().defaultRandom().primaryKey().notNull(),
+	userId: uuid("user_id").notNull(),
+	startDate: date("start_date").notNull(),
+	endDate: date("end_date").notNull(),
+	kind: text().notNull(),
+	details: text().default('').notNull(),
+	access: varchar({ length: 255 }).array().default(sql`ARRAY['internal']::varchar[]`).notNull(),
+	source: text().default('tool').notNull(),
+	insertedAt: timestamp("inserted_at", { mode: 'date' }).default(sql`timezone('UTC'::text, now())`).notNull(),
+	updatedAt: timestamp("updated_at", { mode: 'date' }).default(sql`timezone('UTC'::text, now())`).notNull(),
+}, (table) => [
+	index("absences_access_gin_idx").using("gin", table.access.asc().nullsLast().op("array_ops")),
+	index("absences_dates_idx").using("btree", table.startDate.asc().nullsLast().op("date_ops"), table.endDate.asc().nullsLast().op("date_ops")),
+	index("absences_user_dates_idx").using("btree", table.userId.asc().nullsLast().op("uuid_ops"), table.startDate.asc().nullsLast().op("date_ops"), table.endDate.asc().nullsLast().op("date_ops")),
+	check("absences_kind", sql`kind = ANY (ARRAY['off'::text, 'working_away'::text])`),
+	check("absences_access", sql`cardinality(access) > 0`),
+	check("absences_range", sql`end_date >= start_date`),
+]);
+
+export const holidayPlans = pgTable("holiday_plans", {
+	id: uuid().defaultRandom().primaryKey().notNull(),
+	userId: uuid("user_id").notNull(),
+	period: date().notNull(),
+	status: text().notNull(),
+	note: text(),
+	askedOn: date("asked_on"),
+	recheckOn: date("recheck_on"),
+	insertedAt: timestamp("inserted_at", { mode: 'date' }).default(sql`timezone('UTC'::text, now())`).notNull(),
+	updatedAt: timestamp("updated_at", { mode: 'date' }).default(sql`timezone('UTC'::text, now())`).notNull(),
+}, (table) => [
+	index("holiday_plans_period_idx").using("btree", table.period.asc().nullsLast().op("date_ops")),
+	unique("holiday_plans_user_period").on(table.userId, table.period),
+	check("holiday_plans_status", sql`status = ANY (ARRAY['asked'::text, 'reasked'::text, 'planned'::text, 'working'::text, 'off'::text, 'unsure'::text, 'declined'::text])`),
 ]);

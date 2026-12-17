@@ -151,12 +151,12 @@ describe.skipIf(!enabled)("office presence store", () => {
     await db.insert(tables.officeMembers).values({ userId: member.id, layoutId });
     expect((await loadMembers(layoutId)).map((row) => row.userId)).toContain(member.id);
 
-    await db.insert(tables.facts).values([
-      { key: `absence:${member.id}:2031-03-05`, value: "2031-03-05..2031-03-07 — urlop", setByUserId: member.id },
-      { key: `absence:${other.id}:2031-04-01`, value: "2031-04-01..2031-04-02 — urlop", setByUserId: other.id },
+    await db.insert(tables.absences).values([
+      { userId: member.id, startDate: "2031-03-05", endDate: "2031-03-07", kind: "off", details: "urlop" },
+      { userId: other.id, startDate: "2031-04-01", endDate: "2031-04-02", kind: "off", details: "urlop" },
     ]);
     const absences = await loadAbsences([member.id, other.id], "2031-03-06");
-    expect(absences.get(member.id)).toEqual(["2031-03-05..2031-03-07 — urlop"]);
+    expect(absences.get(member.id)).toEqual([{ kind: "off", details: "urlop" }]);
     expect(absences.has(other.id)).toBe(false);
 
     const [desk] = await db

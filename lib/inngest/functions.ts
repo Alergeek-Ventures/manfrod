@@ -107,8 +107,8 @@ const proactiveSend = inngest.createFunction(
     }),
 );
 
-async function absenceFollowUpStep({ userId, startDate, endDate, working, details }: AbsenceRecordedData) {
-  return { userId, period: `${startDate}..${endDate}`, sent: await runAbsenceFollowUp(userId, startDate, endDate, working, details) };
+async function absenceFollowUpStep(data: AbsenceRecordedData) {
+  return { userId: data.userId, period: `${data.startDate}..${data.endDate}`, sent: await runAbsenceFollowUp(data) };
 }
 
 const absenceFollowUp = inngest.createFunction(

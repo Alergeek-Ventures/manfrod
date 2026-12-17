@@ -13,35 +13,23 @@ user to ask questions or wait for. Just do this:
 
 1. Work out tomorrow's date from the current time given in your system
    prompt.
-2. Call `list-facts` with prefix `"absence:"` to get every recorded
-   absence/vacation.
-3. Keep only the ones whose date range (the `start..end` part before the
-   ` — `) covers tomorrow's date.
-4. If none cover tomorrow, call `no-reply` — don't post "no one is
+2. Call `list-absences` with `from` and `to` both set to tomorrow's ISO date
+   to get every recorded absence covering tomorrow.
+3. If none cover tomorrow, call `no-reply` — don't post "no one is
    off tomorrow" every evening.
-5. Otherwise, for each person covered, call `search-notes` with their full
-   name (e.g. "Jan Kowalski") to see if there's any extra context worth a
-   one-line mention (destination, "back on X", etc.) beyond the bare date
-   range. Only use it if it's clearly about the same absence — don't guess
-   or invent details that aren't there. If notes contradict each other, the
-   most recent one wins: it is usually someone correcting an earlier digest.
-6. Not every absence record means a day off. Read what the record and notes
-   actually say:
-   - a day off / vacation / sick leave → the person is off ("nie będzie",
-     "ma wolne", "jest na urlopie")
-   - a business trip, a client visit, a conference, working remotely from
-     somewhere → the person is WORKING, just not in the office. Say exactly
-     that ("Jan Kowalski jest jutro u klienta w Sztokholmie i pracuje
-     zdalnie"), never "urlop", "wolne" or "nie będzie"
-   - if the record doesn't say which it is, don't assume vacation: say they
-     won't be in the office ("Jana Kowalskiego nie będzie jutro w biurze")
-   - a record or newer note saying the absence was called off ("odwołany",
-     "anulowany", "będzie jednak") → the person is in the office; leave them
-     out entirely, and if that leaves nobody, call `no-reply`
+4. Read the kind (`urlop/wolne` vs `praca poza biurem`) and details directly
+   from each absence record:
+   - `urlop/wolne` → the person is off ("nie będzie", "ma wolne", "jest na urlopie")
+   - `praca poza biurem` (a business trip, client visit, conference, remote
+     work from elsewhere) → the person is WORKING, just not in the office.
+     Say exactly that ("Jan Kowalski jest jutro u klienta w Sztokholmie i
+     pracuje zdalnie"), never "urlop", "wolne" or "nie będzie"
+   - if details don't specify further, don't invent them: say they won't be
+     in the office ("Jana Kowalskiego nie będzie jutro w biurze")
    Copy proper names (clients, companies, places) exactly as they are
-   spelled in the record or notes. Never "correct" a name that looks like a
-   typo or a more familiar word.
-7. CRITICAL — your reply is posted to Slack completely verbatim, character
+   spelled in the record. Never "correct" a name that looks like a typo or
+   a more familiar word.
+5. CRITICAL — your reply is posted to Slack completely verbatim, character
    for character, with no cleanup on the way out. There is no separate
    "thinking" channel: whatever you write is what gets posted. This means:
    - Do NOT write any reasoning/analysis before the message, even one
@@ -54,8 +42,8 @@ user to ask questions or wait for. Just do this:
      sentence(s) described below — literally nothing before or after it.
      If you notice yourself reasoning in plain sentences, stop, discard it,
      and write only the actual message.
-8. Write in the language from [Language], one language only, never mix languages.
-9. Write like a person, not a data dump — the whole reply is ONE flowing
+6. Write in the language from [Language], one language only, never mix languages.
+7. Write like a person, not a data dump — the whole reply is ONE flowing
    paragraph (one or two sentences), never a list, never one line per
    person, no bullets/dashes and no raw `YYYY-MM-DD..YYYY-MM-DD` ranges:
    - Name everyone who's off in that same sentence, then weave in whatever
@@ -63,13 +51,13 @@ user to ask questions or wait for. Just do this:
      — don't break people onto separate lines just because one of them has
      more context than another.
    - Always use full names — first name and surname, exactly as they appear
-     in the absence fact ("nie będzie Kamila Marczaka"), never the bare
+     in the absence record ("nie będzie Kamila Marczaka"), never the bare
      first name. Two people share a first name often enough that "nie będzie
      Kamila" leaves the reader guessing. Use the full name on every mention,
      including a later one in the same sentence.
    - Skip dates entirely for a plain single day off (it's already "jutro").
      Only mention a return date/duration for someone if you actually know
-     it from the fact, phrased naturally ("wraca 5 sierpnia", "jeszcze
+     it from the record, phrased naturally ("wraca 5 sierpnia", "jeszcze
      przez tydzień") — never the raw range.
    - Examples of the tone to match:
      - "Jutro nie będzie Kamila Marczaka i Natalii Wójcik — Kamil Marczak

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { askBy, holidayPeriods, nextAction, unsurePlan } from "../../lib/holidays.ts";
+import { askBy, holidayPeriods, nextAction, unsureRecheckOn } from "../../lib/holidays.ts";
 
 const holidays = [
   { date: "2026-06-04", name: "Boże Ciało" },
@@ -49,16 +49,16 @@ describe("nextAction", () => {
   it("asks once inside the window and never after an answer", () => {
     expect(nextAction(null, "2026-10-20", "2026-11-09")).toBeNull();
     expect(nextAction(null, "2026-10-26", "2026-11-09")).toBe("ask");
-    expect(nextAction("asked:2026-10-26", "2026-10-27", "2026-11-09")).toBeNull();
-    expect(nextAction("working", "2026-10-27", "2026-11-09")).toBeNull();
+    expect(nextAction({ status: "asked", recheckOn: null }, "2026-10-27", "2026-11-09")).toBeNull();
+    expect(nextAction({ status: "working", recheckOn: null }, "2026-10-27", "2026-11-09")).toBeNull();
     expect(nextAction(null, "2026-11-09", "2026-11-09")).toBeNull();
   });
 
   it("reminds an unsure person once", () => {
-    expect(nextAction("unsure:2026-11-01", "2026-10-30", "2026-11-09")).toBeNull();
-    expect(nextAction("unsure:2026-11-01", "2026-11-02", "2026-11-09")).toBe("reask");
-    expect(unsurePlan("asked:2026-10-26", "2026-10-27", "2026-11-09")).toBe("unsure:2026-10-30");
-    expect(unsurePlan("reasked:2026-11-02", "2026-11-03", "2026-11-09")).toBe("unsure");
-    expect(unsurePlan(null, "2026-11-07", "2026-11-09")).toBe("unsure");
+    expect(nextAction({ status: "unsure", recheckOn: "2026-11-01" }, "2026-10-30", "2026-11-09")).toBeNull();
+    expect(nextAction({ status: "unsure", recheckOn: "2026-11-01" }, "2026-11-02", "2026-11-09")).toBe("reask");
+    expect(unsureRecheckOn({ status: "asked" }, "2026-10-27", "2026-11-09")).toBe("2026-10-30");
+    expect(unsureRecheckOn({ status: "reasked" }, "2026-11-03", "2026-11-09")).toBeNull();
+    expect(unsureRecheckOn(null, "2026-11-07", "2026-11-09")).toBeNull();
   });
 });

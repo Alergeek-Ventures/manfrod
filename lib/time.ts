@@ -121,6 +121,12 @@ export function isoWeek(dateIso: string): number {
   return Math.ceil(((date.getTime() - yearStart.getTime()) / 86_400_000 + 1) / 7);
 }
 
+export function datesBetween(from: string, to: string, max = 31): string[] {
+  const dates: string[] = [];
+  for (let date = from; compareDates(date, to) <= 0 && dates.length < max; date = addDays(date, 1)) dates.push(date);
+  return dates;
+}
+
 export function isoSeconds(date: Date): string {
   return `${date.toISOString().slice(0, 19)}Z`;
 }

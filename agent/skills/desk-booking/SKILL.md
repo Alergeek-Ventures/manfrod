@@ -51,12 +51,14 @@ turn; if you haven't called it in this turn, call it before answering.
 ## Desk plans
 On a crowded day (everyone expected, desk owners included unless they are
 away, would leave at most one desk free) Manfrod posts a desk plan to the
-office channel the afternoon before; `reserve-desk`, `cancel-desk-reservation` and
-`set-office-presence` update that message by themselves. Someone asks for a
-plan or seating for a day → `post-desk-plan` (it refreshes the message if one
-is already posted). Someone wants to swap desks with a colleague →
-`swap-desks`; the colleague confirms in a DM, so tell the caller it is not
-done until they accept.
+office channel the afternoon before; `reserve-desk`, `cancel-desk-reservation`,
+`set-office-presence`, `report-vacation` and `cancel-vacation` update that
+message by themselves. Use `show-desk-map` to preview the PNG map in any
+thread or DM, and `post-desk-plan` for the official interactive seating plan
+with buttons in the office channel (it refreshes the message if one is already
+posted). Someone wants to swap desks with a colleague → `swap-desks`; the
+colleague confirms in a DM, so tell the caller it is not done until they
+accept.
 
 ## Managing desks (admin only)
 User asks to add/edit/remove a desk, change its equipment, location or owner

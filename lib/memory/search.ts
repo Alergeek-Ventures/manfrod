@@ -6,6 +6,7 @@ import { logger } from "../log.ts";
 import { embed, rerank } from "../voyage.ts";
 import { accessOverlaps } from "./access.ts";
 import { getSoulAnchor } from "./nodes.ts";
+import { noteDate } from "./note-date.ts";
 import { expand } from "./query-expander.ts";
 
 const { nodes, links } = tables;
@@ -307,7 +308,7 @@ export function fitContext(items: Node[], budget = NOTE_CONTEXT_CHARS): { lines:
   let used = 0;
   for (const node of items) {
     const content = node.content.length > NOTE_CHARS ? `${node.content.slice(0, NOTE_CHARS)}…` : node.content;
-    const line = `- [${node.id}] ${content}`;
+    const line = `- [${node.id}] (${noteDate(node)}) ${content}`;
     if (used + line.length > budget) break;
     lines.push(line);
     notes.push(node);
@@ -319,7 +320,7 @@ export function fitContext(items: Node[], budget = NOTE_CONTEXT_CHARS): { lines:
 export function buildContext(items: Node[], budget = NOTE_CONTEXT_CHARS): string {
   const { lines } = fitContext(items, budget);
   if (lines.length === 0) return "";
-  return `Relevant memories, most relevant first (search-notes finds more, get-note shows a note in full):\n${lines.join("\n")}`;
+  return `Relevant memories, most relevant first (each shows its saved date; older notes may be outdated — don't assume they still apply; search-notes finds more, get-note shows a note in full):\n${lines.join("\n")}`;
 }
 
 export async function getNoteContext(

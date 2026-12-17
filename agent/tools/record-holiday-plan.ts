@@ -1,6 +1,5 @@
 import { z } from "zod";
-import { getFact, setFact } from "../../lib/facts.ts";
-import { planKey, unsurePlan } from "../../lib/holidays.ts";
+import { getHolidayPlan, unsureRecheckOn, upsertHolidayPlan } from "../../lib/holidays.ts";
 import { isValidIsoDate, localToday } from "../../lib/time.ts";
 import { defineManfrodTool } from "../lib/define-tool.ts";
 
@@ -26,13 +25,13 @@ export default defineManfrodTool({
   async execute({ period, status, note }, ctx) {
     if (!isValidIsoDate(period)) return `Invalid date: ${period}`;
     try {
-      const key = planKey(ctx.userId, period);
       if (status === "unsure") {
-        const plan = unsurePlan((await getFact(key, ["internal"]))?.value ?? null, localToday(), period);
-        await setFact(key, plan, ["internal"], ctx.userId);
-        return plan === "unsure" ? "Zanotowane, nie będę już dopytywać." : "Zanotowane, przypomnę się raz, bliżej terminu.";
+        const existing = await getHolidayPlan(ctx.userId, period);
+        const recheckOn = unsureRecheckOn(existing, localToday(), period);
+        await upsertHolidayPlan({ userId: ctx.userId, period, status: "unsure", note, recheckOn });
+        return recheckOn === null ? "Zanotowane, nie będę już dopytywać." : "Zanotowane, przypomnę się raz, bliżej terminu.";
       }
-      await setFact(key, note ? `${status} — ${note}` : status, ["internal"], ctx.userId);
+      await upsertHolidayPlan({ userId: ctx.userId, period, status, note });
       return CONFIRMATIONS[status];
     } catch (error) {
       return `Błąd zapisu: ${(error as Error).message}`;
