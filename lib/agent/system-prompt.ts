@@ -81,7 +81,7 @@ export async function buildSystemPrompt(
       secretsPrompt(userId),
       tasksPrompt(sessionKey),
       jobRecordsPrompt(sessionKey, recurringReminderId).catch(() => ""),
-      pendingProposalPrompt(sessionKey).catch(() => ""),
+      pendingProposalPrompt(sessionKey, userId).catch(() => ""),
       threadDmsPrompt(sessionKey).catch(() => ""),
       dm ? receivedDmsPrompt(channel, threadTs).catch(() => "") : "",
       githubPrompt(channel),

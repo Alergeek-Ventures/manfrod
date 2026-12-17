@@ -1,11 +1,11 @@
-import { and, asc, desc, eq, gte, inArray, isNotNull } from "drizzle-orm";
+import { and, asc, desc, eq, gte, inArray, isNotNull, isNull, lt, notExists, sql } from "drizzle-orm";
 import { getUser, isAdmin, isUuid } from "../accounts.ts";
 import { db, tables, type Db } from "../db/index.ts";
 import type { AgentTask, AgentTaskUpdate } from "../db/schema.ts";
 import { cancelJob, enqueue } from "../jobs/index.ts";
 import { addDays, dateIsoInZone, formatLocal, zonedParts, zonedToUtc } from "../time.ts";
 
-const { agentTasks, agentTaskUpdates, sentDms } = tables;
+const { agentTasks, agentTaskUpdates, jobs, sentDms } = tables;
 
 export const MIN_CHECK_MINUTES = 15;
 export const MAX_CHECK_MINUTES = 7 * 24 * 60;
@@ -18,6 +18,7 @@ const WORK_START = "08:00";
 export const WORK_START_HOUR = 8;
 export const WORK_END_HOUR = 18;
 const CONTACT_LOOKBACK_DAYS = 30;
+const UNSCHEDULED_AFTER_MS = 5 * 60_000;
 const CLIP = 300;
 const PLAN_CLIP = 2000;
 const LISTED_UPDATES = 5;
@@ -56,7 +57,8 @@ export interface NewTask {
   maxChecks?: number | null;
 }
 
-export async function insertTask(executor: Pick<Db, "insert">, input: Omit<NewTask, "firstCheckAt">): Promise<AgentTask> {
+export async function insertTask(executor: Pick<Db, "insert">, input: NewTask): Promise<AgentTask> {
+  const checkEveryMinutes = clampInterval(input.checkEveryMinutes);
   const [task] = await executor
     .insert(agentTasks)
     .values({
@@ -69,7 +71,8 @@ export async function insertTask(executor: Pick<Db, "insert">, input: Omit<NewTa
       threadTs: input.threadTs,
       readableLevels: input.readableLevels,
       writeAccess: input.writeAccess,
-      checkEveryMinutes: clampInterval(input.checkEveryMinutes),
+      checkEveryMinutes,
+      nextCheckAt: withinWorkingHours(input.firstCheckAt ?? new Date(Date.now() + checkEveryMinutes * 60_000)),
       deadline: input.deadline,
       maxChecks: input.maxChecks ?? null,
     })
@@ -77,13 +80,40 @@ export async function insertTask(executor: Pick<Db, "insert">, input: Omit<NewTa
   return task;
 }
 
-export async function scheduleFirstCheck(task: AgentTask, firstCheckAt: Date | null): Promise<AgentTask> {
-  const at = firstCheckAt ?? new Date(Date.now() + task.checkEveryMinutes * 60_000);
-  return { ...task, nextCheckAt: await scheduleCheck(task, at) };
+export async function scheduleFirstCheck(task: AgentTask): Promise<AgentTask> {
+  return { ...task, nextCheckAt: await scheduleCheck(task, task.nextCheckAt ?? new Date()) };
 }
 
-export async function createTask({ firstCheckAt, ...input }: NewTask): Promise<AgentTask> {
-  return scheduleFirstCheck(await insertTask(db, input), firstCheckAt);
+export async function createTask(input: NewTask): Promise<AgentTask> {
+  return scheduleFirstCheck(await insertTask(db, input));
+}
+
+export async function scheduleMissingChecks(now = new Date()): Promise<number> {
+  const unscheduled = await db
+    .select()
+    .from(agentTasks)
+    .where(
+      and(
+        eq(agentTasks.status, "active"),
+        isNull(agentTasks.jobId),
+        isNotNull(agentTasks.nextCheckAt),
+        lt(agentTasks.updatedAt, new Date(now.getTime() - UNSCHEDULED_AFTER_MS)),
+        notExists(
+          db
+            .select({ id: jobs.id })
+            .from(jobs)
+            .where(
+              and(
+                eq(jobs.kind, "task_check"),
+                inArray(jobs.state, ["scheduled", "executing"]),
+                sql`${jobs.args}->>'task_id' = ${agentTasks.id}::text`,
+              ),
+            ),
+        ),
+      ),
+    );
+  for (const task of unscheduled) await scheduleCheck(task, new Date(Math.max(task.nextCheckAt!.getTime(), now.getTime())));
+  return unscheduled.length;
 }
 
 export async function getTask(id: string): Promise<AgentTask | null> {

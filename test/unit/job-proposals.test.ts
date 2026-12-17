@@ -1,4 +1,6 @@
 import { createHmac } from "node:crypto";
+import { PgDialect } from "drizzle-orm/pg-core";
+import type { SQL } from "drizzle-orm";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { SELF_REVIEW_KIND } from "../../lib/self-review/rules.ts";
 import type { Proposal } from "../../lib/tasks/job-proposal-draft.ts";
@@ -9,6 +11,7 @@ const state = vi.hoisted(() => ({
   takenNames: new Set<string>(),
   channelMembers: new Map<string, string[]>(),
   nextProposalSeq: 1,
+  beforeWrite: null as ((row: Record<string, unknown>) => void) | null,
 }));
 
 const mocks = vi.hoisted(() => ({
@@ -34,7 +37,7 @@ const mocks = vi.hoisted(() => ({
   insertTask: vi.fn(async (_tx: unknown, input: Record<string, unknown>) => ({
     id: "00000000-0000-4000-8000-000000000202",
     checks: 0,
-    nextCheckAt: null,
+    nextCheckAt: new Date("2026-12-18T08:00:00Z"),
     ...input,
   })),
   scheduleFirstCheck: vi.fn(async (task: Record<string, unknown>) => ({
@@ -44,69 +47,76 @@ const mocks = vi.hoisted(() => ({
   resolveAccess: vi.fn(async () => ({ readableLevels: ["internal"], writeAccess: ["internal"] })),
 }));
 
-const dbMock = vi.hoisted(() => {
-  let blockedClaimIds: string[] = [];
-  let flipToCreatedOnBlockedClaim = false;
+const matcher = vi.hoisted(() => ({ rows: (_where: unknown): Record<string, unknown>[] => [] }));
 
-  const makeExecutor = () => ({
+const dbMock = vi.hoisted(() => {
+  const executor = {
     select: () => ({
       from: () => ({
-        where: () => ({
-          limit: async () => [...state.proposals.values()].slice(0, 1),
-          orderBy: () => ({
-            limit: async () => [...state.proposals.values()].filter((p) => p.status === "pending").slice(0, 1),
-          }),
-        }),
+        where: (where: unknown) => {
+          const rows = async () => matcher.rows(where).map((row) => ({ ...row }));
+          return { limit: async (count: number) => (await rows()).slice(0, count), orderBy: rows };
+        },
       }),
     }),
     insert: () => ({
       values: (values: Record<string, unknown>) => ({
-        returning: async () => {
-          const id = `00000000-0000-4000-8000-00000000000${state.nextProposalSeq++}`;
-          const row = {
-            id,
-            status: "pending",
-            messageTs: null,
-            createdEntityId: null,
-            decidedByUserId: null,
-            decidedAt: null,
-            insertedAt: new Date("2026-12-17T10:00:00Z"),
-            updatedAt: new Date("2026-12-17T10:00:00Z"),
-            ...values,
-          };
-          state.proposals.set(id, row);
-          return [row];
-        },
-      }),
-    }),
-    update: () => ({
-      set: (patch: Record<string, unknown>) => ({
-        where: () => ({
+        onConflictDoNothing: () => ({
           returning: async () => {
-            const target = [...state.proposals.values()][0];
-            if (!target) return [];
-            if (patch.status === "created" || patch.status === "cancelled") {
-              if (target.status !== "pending") return [];
-            }
-            if (blockedClaimIds.includes(String(target.id)) && patch.status === "created") {
-              if (flipToCreatedOnBlockedClaim) target.status = "created";
-              return [];
-            }
-            Object.assign(target, patch);
-            return [target];
+            const taken = [...state.proposals.values()].some(
+              (row) =>
+                row.status === "pending" &&
+                row.ownerUserId === values.ownerUserId &&
+                row.channelId === values.channelId &&
+                row.threadTs === values.threadTs,
+            );
+            if (taken) return [];
+            const id = `00000000-0000-4000-8000-00000000000${state.nextProposalSeq++}`;
+            const row = {
+              id,
+              status: "pending",
+              revision: 0,
+              messageTs: null,
+              createdEntityId: null,
+              decidedByUserId: null,
+              decidedAt: null,
+              insertedAt: new Date("2026-12-17T10:00:00Z"),
+              updatedAt: new Date("2026-12-17T10:00:00Z"),
+              ...values,
+            };
+            state.proposals.set(id, row);
+            return [{ ...row }];
           },
         }),
       }),
     }),
-    transaction: async <T>(fn: (tx: unknown) => Promise<T>): Promise<T> => fn(makeExecutor()),
-    _setBlockedIds: (ids: string[], flipToCreated = false) => {
-      blockedClaimIds = ids;
-      flipToCreatedOnBlockedClaim = flipToCreated;
-    },
-  });
-
-  return makeExecutor();
+    update: () => ({
+      set: (patch: Record<string, unknown>) => ({
+        where: (where: unknown) => ({
+          returning: async () => {
+            const hook = state.beforeWrite;
+            state.beforeWrite = null;
+            if (hook) for (const row of state.proposals.values()) hook(row);
+            const rows = matcher.rows(where);
+            for (const row of rows) Object.assign(row, patch);
+            return rows.map((row) => ({ ...row }));
+          },
+        }),
+      }),
+    }),
+    transaction: async <T>(fn: (tx: unknown) => Promise<T>): Promise<T> => fn(executor),
+  };
+  return executor;
 });
+
+matcher.rows = (where) => {
+  const { sql, params } = new PgDialect().sqlToQuery(where as SQL);
+  const conditions = [...sql.matchAll(/"job_proposals"\."(\w+)" (?:= \$(\d+)|is null)/g)].map(([, column, param]) => ({
+    key: column.replace(/_(\w)/g, (_, letter: string) => letter.toUpperCase()),
+    value: param ? params[Number(param) - 1] : null,
+  }));
+  return [...state.proposals.values()].filter((row) => conditions.every(({ key, value }) => row[key] === value));
+};
 
 vi.mock("../../lib/db/index.ts", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../lib/db/index.ts")>();
@@ -221,6 +231,7 @@ const makeProposal = (overrides: Partial<Proposal> = {}): Proposal =>
     threadTs: "100.1",
     messageTs: "200.1",
     draft: recurringDraft(),
+    revision: 0,
     createdEntityId: null,
     decidedByUserId: null,
     decidedAt: null,
@@ -259,7 +270,7 @@ function signedSlackRequest(payload: Record<string, unknown>) {
 
 beforeEach(() => {
   vi.clearAllMocks();
-  dbMock._setBlockedIds([]);
+  state.beforeWrite = null;
   state.proposals = new Map();
   state.nextProposalSeq = 1;
   state.takenNames = new Set();
@@ -455,7 +466,7 @@ describe("proposal permissions, confirmation idempotency, and lifecycle", () => 
     const proposal = makeProposal();
     state.proposals.set(proposal.id, proposal as unknown as Record<string, unknown>);
 
-    dbMock._setBlockedIds([proposal.id], false);
+    state.beforeWrite = (row) => Object.assign(row, { revision: 1 });
     const stale = await confirmJobProposal(proposal.id, "franek");
     expect(stale.ok).toBe(false);
     if (!stale.ok) {
@@ -464,11 +475,47 @@ describe("proposal permissions, confirmation idempotency, and lifecycle", () => 
     }
     expect(mocks.insertRecurringReminder).not.toHaveBeenCalled();
 
-    dbMock._setBlockedIds([proposal.id], true);
+    state.beforeWrite = (row) => Object.assign(row, { status: "created" });
     const raced = await confirmJobProposal(proposal.id, "franek");
     expect(raced.ok).toBe(false);
     if (!raced.ok) expect(raced.reason).toBe("already_decided");
     expect(mocks.insertRecurringReminder).not.toHaveBeenCalled();
+  });
+
+  it("re-merges an edit over a concurrent one made in the same second", async () => {
+    const proposal = makeProposal();
+    state.proposals.set(proposal.id, proposal as unknown as Record<string, unknown>);
+    state.beforeWrite = (row) =>
+      Object.assign(row, { revision: 1, draft: { ...(row.draft as Record<string, unknown>), goal: "Concurrent goal" } });
+    const result = await updateJobProposal(proposal.id, "franek", { title: "New title" });
+    expect(result.ok).toBe(true);
+    expect(state.proposals.get(proposal.id)).toMatchObject({ revision: 2, draft: { title: "New title", goal: "Concurrent goal" } });
+  });
+
+  it("does not replace a draft edited while it is re-proposed", async () => {
+    state.proposals.set(PROPOSAL_ID, makeProposal() as unknown as Record<string, unknown>);
+    state.beforeWrite = (row) => Object.assign(row, { revision: 1 });
+    const result = await proposeJob({
+      ownerUserId: "franek",
+      channelId: "C1",
+      threadTs: "100.1",
+      kind: "recurring",
+      draft: { ...recurringDraft(), title: "Replacement" },
+    });
+    expect(result.ok).toBe(false);
+    expect(state.proposals.get(PROPOSAL_ID)).toMatchObject({ draft: { title: "Weekly AI usage report" } });
+  });
+
+  it.each(["recurring", "task"] as const)("still refreshes the card when scheduling a confirmed %s fails", async (kind) => {
+    const proposal = makeProposal(kind === "task" ? { kind, draft: taskDraft() } : {});
+    state.proposals.set(proposal.id, proposal as unknown as Record<string, unknown>);
+    mocks.scheduleReminder.mockRejectedValueOnce(new Error("db down"));
+    mocks.scheduleFirstCheck.mockRejectedValueOnce(new Error("db down"));
+    const result = await confirmJobProposal(proposal.id, "franek");
+    expect(result.ok && result.firstRunAt).toBeInstanceOf(Date);
+    expect(mocks.slackPost).toHaveBeenCalledWith("chat.update", expect.objectContaining({ ts: "200.1" }));
+    mocks.scheduleReminder.mockReset().mockResolvedValue(1);
+    mocks.scheduleFirstCheck.mockReset().mockImplementation(async (task) => task as never);
   });
 
   it("confirms task proposal with maxChecks and schedules first check", async () => {
@@ -562,8 +609,8 @@ describe("propose-job, update-job-proposal tools, access refusals, and prompt in
     expect(posted).toContain("Posted the proposal card");
     expect(mocks.slackPost).toHaveBeenCalledWith("chat.postMessage", expect.objectContaining({ channel: "C1", thread_ts: "100.1" }));
 
-    const prompt = await pendingProposalPrompt("C1:100.1");
-    expect(prompt).toContain("[Pending job proposal in this thread]");
+    const prompt = await pendingProposalPrompt("C1:100.1", "franek");
+    expect(prompt).toContain("[Pending job proposals in this thread]");
     expect(prompt).toContain("Weekly AI usage report");
 
     mocks.slackPost.mockClear();
@@ -574,5 +621,76 @@ describe("propose-job, update-job-proposal tools, access refusals, and prompt in
     const deniedEdit = await updateJobProposal(PROPOSAL_ID, "natalia", { title: "Hijacked" });
     expect(deniedEdit.ok).toBe(false);
     if (!deniedEdit.ok) expect(deniedEdit.reason).toBe("forbidden");
+  });
+
+  it("acts only on the person's own proposal unless proposal_id names another one", async () => {
+    const other = makeProposal();
+    const own = makeProposal({
+      id: "00000000-0000-4000-8000-000000000002",
+      ownerUserId: "admin",
+      messageTs: "201.1",
+      draft: { ...recurringDraft(), name: "admin_job", title: "Admin job" },
+    });
+    state.proposals.set(other.id, other as unknown as Record<string, unknown>);
+
+    expect(await updateProposalTool.execute({ action: "confirm" }, toolCtx("admin"))).toContain("no pending job proposal of their own");
+    expect(state.proposals.get(other.id)?.status).toBe("pending");
+
+    state.proposals.set(own.id, own as unknown as Record<string, unknown>);
+    const prompt = await pendingProposalPrompt("C1:100.1", "admin");
+    expect(prompt).toContain(`${other.id}, owner: Franciszek Madej`);
+    expect(prompt).toContain(`${own.id}, owner: the person writing to you now`);
+
+    expect(await updateProposalTool.execute({ action: "confirm" }, toolCtx("admin"))).toContain(own.id);
+    expect(state.proposals.get(own.id)?.status).toBe("created");
+    expect(state.proposals.get(other.id)?.status).toBe("pending");
+
+    for (const action of ["update", "confirm", "cancel"]) {
+      const input = { action, proposal_id: other.id, ...(action === "update" ? { title: "Hijacked" } : {}) };
+      expect(await updateProposalTool.execute(input, toolCtx("natalia"))).toContain("Tylko autor propozycji albo admin");
+    }
+    expect(state.proposals.get(other.id)).toMatchObject({ status: "pending", draft: { title: "Weekly AI usage report" } });
+
+    expect(await updateProposalTool.execute({ action: "confirm", proposal_id: other.id }, toolCtx("admin"))).toContain(other.id);
+    expect(state.proposals.get(other.id)?.status).toBe("created");
+  });
+
+  it.each(["trigger", "task"])("refuses to confirm in a %s run", async (kind) => {
+    state.proposals.set(PROPOSAL_ID, makeProposal() as unknown as Record<string, unknown>);
+    const result = await updateProposalTool.execute({ action: "confirm", proposal_id: PROPOSAL_ID }, toolCtx("franek", kind));
+    expect(result).toContain("only by a person");
+    expect(state.proposals.get(PROPOSAL_ID)?.status).toBe("pending");
+  });
+
+  it("posts one card for parallel propose-job calls", async () => {
+    await Promise.all([1, 2].map(() => proposeTool.execute({ kind: "recurring", ...recurringDraft() }, toolCtx("franek"))));
+    expect(mocks.slackPost.mock.calls.filter(([endpoint]) => endpoint === "chat.postMessage")).toHaveLength(1);
+    expect(state.proposals.size).toBe(1);
+  });
+
+  it("submits only the fields edited in the modal", () => {
+    const { blocks, private_metadata } = proposalModal(makeProposal());
+    const values = Object.fromEntries(
+      blocks
+        .filter((block: Record<string, unknown>) => block.type === "input")
+        .map((block: Record<string, never>) => {
+          const element = block.element as { action_id: string; initial_value?: string };
+          const value = block.block_id === "job_proposal_title" ? "Edited" : (element.initial_value ?? null);
+          return [block.block_id, { [element.action_id]: { value } }];
+        }),
+    );
+    expect(readProposalSubmission({ view: { private_metadata, blocks, state: { values } } })).toEqual({
+      submission: { proposalId: PROPOSAL_ID, changes: { title: "Edited" } },
+    });
+  });
+
+  it("propose-job refuses outside a thread and for channels the person is not in", async () => {
+    const outside = toolCtx("franek", "trigger");
+    Object.assign(outside.session.auth.current.attributes, { channelId: "", threadTs: "" });
+    expect(await proposeTool.execute({ kind: "recurring", ...recurringDraft() }, outside)).toContain("interactive Slack conversation");
+    const foreignChannel = { kind: "recurring", ...recurringDraft(), notify_channel: "C_TEAM" };
+    expect(await proposeTool.execute(foreignChannel, toolCtx("natalia"))).toContain("nie należy do kanału");
+    expect(state.proposals.size).toBe(0);
+    expect(mocks.slackPost).not.toHaveBeenCalled();
   });
 });

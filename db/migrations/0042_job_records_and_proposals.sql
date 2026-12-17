@@ -33,6 +33,7 @@ CREATE TABLE IF NOT EXISTS job_proposals (
     thread_ts text,
     message_ts text,
     draft jsonb NOT NULL,
+    revision integer NOT NULL DEFAULT 0,
     created_entity_id uuid,
     decided_by_user_id uuid REFERENCES users(id) ON DELETE SET NULL,
     decided_at timestamp(0) without time zone,
@@ -42,5 +43,8 @@ CREATE TABLE IF NOT EXISTS job_proposals (
 
 CREATE INDEX IF NOT EXISTS job_proposals_thread_idx ON job_proposals (channel_id, thread_ts, status);
 CREATE INDEX IF NOT EXISTS job_proposals_owner_idx ON job_proposals (owner_user_id, status);
+CREATE UNIQUE INDEX IF NOT EXISTS job_proposals_pending_key
+    ON job_proposals (owner_user_id, channel_id, thread_ts) NULLS NOT DISTINCT
+    WHERE status = 'pending';
 
 ALTER TABLE agent_tasks ADD COLUMN IF NOT EXISTS max_checks integer;

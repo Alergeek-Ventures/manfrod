@@ -4,7 +4,7 @@ import {
   cancelJobProposal,
   confirmJobProposal,
   DRAFT_LIMITS,
-  pendingProposalInThread,
+  ownPendingProposal,
   updateJobProposal,
   type DraftChanges,
 } from "../../lib/tasks/job-proposals.ts";
@@ -27,10 +27,13 @@ const formatErrors = (errors: Record<string, string>) =>
 export default defineManfrodTool({
   keepSecretPlaceholders: true,
   description:
-    "Update, confirm, or cancel the pending job proposal in this thread (refreshing the existing Slack card in place). Use action 'update' when the user asks for changes in chat, 'confirm' only when they explicitly approve creating it, or 'cancel' when they want to drop it.",
+    "Update, confirm, or cancel the pending job proposal of the person you act for in this thread (refreshing the existing Slack card in place). Use action 'update' when the user asks for changes in chat, 'confirm' only when they explicitly approve creating it, or 'cancel' when they want to drop it. Acting on someone else's proposal needs its proposal_id and works only for an admin; pass it only when they clearly name that proposal.",
   inputSchema: z.object({
     action: z.enum(["update", "confirm", "cancel"]).describe("What to do with the pending proposal"),
-    proposal_id: z.string().optional().describe("Optional proposal UUID; defaults to the pending proposal in this thread"),
+    proposal_id: z
+      .string()
+      .optional()
+      .describe("Proposal UUID, required for someone else's proposal; defaults to the person's own pending proposal in this thread"),
     title: z.string().min(1).max(DRAFT_LIMITS.title).optional(),
     goal: z.string().min(1).max(DRAFT_LIMITS.goal).optional(),
     success_criteria: z.string().min(1).max(DRAFT_LIMITS.success_criteria).optional(),
@@ -51,12 +54,16 @@ export default defineManfrodTool({
   }),
   async execute(input, ctx, runtime) {
     if (ctx.kind === SELF_REVIEW_KIND) return "Self-review can't modify job proposals.";
+    if (input.action === "confirm" && ctx.kind !== "slack") {
+      return "A proposal can be confirmed only by a person in a live Slack conversation, in chat or with the card's button.";
+    }
     let proposalId = input.proposal_id?.trim();
     if (!proposalId) {
       const thread = await conversationThread(ctx, runtime);
       if (thread.kind !== "thread") return "There is no Slack thread here; pass proposal_id.";
-      const pending = await pendingProposalInThread(thread.channelId, thread.threadTs);
-      if (!pending) return "There is no pending job proposal in this thread.";
+      const pending = await ownPendingProposal(ctx.userId, thread.channelId, thread.threadTs);
+      if (!pending)
+        return "The person you act for has no pending job proposal of their own in this thread. To act on someone else's, an admin has to name it and you pass its proposal_id.";
       proposalId = pending.id;
     }
 

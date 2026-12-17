@@ -311,6 +311,18 @@ const MODAL_FIELDS: ModalField[] = [
 
 const DEADLINE_FORMAT = "Podaj datę i godzinę jako RRRR-MM-DD GG:MM, np. 2026-02-04 15:00";
 
+function onlyEdited(payload: SlackBody, changes: DraftChanges): DraftChanges {
+  const blocks: SlackBody[] = payload.view?.blocks ?? [];
+  const values = payload.view?.state?.values ?? {};
+  return Object.fromEntries(
+    Object.entries(changes).filter(([field]) => {
+      const blockId = `${BLOCK_PREFIX}${field}`;
+      const shown = blocks.find((block) => block.block_id === blockId);
+      return !shown || String(shown.element?.initial_value ?? "").trim() !== String(values[blockId]?.[FIELD]?.value ?? "").trim();
+    }),
+  );
+}
+
 export function readProposalSubmission(payload: SlackBody): { submission: ProposalSubmission } | { errors: DraftErrors } {
   let meta: { proposalId?: string; kind?: ProposalKind };
   try {
@@ -334,5 +346,5 @@ export function readProposalSubmission(payload: SlackBody): { submission: Propos
   if (changes.deadline === "") errors.deadline = DEADLINE_FORMAT;
   if (Object.keys(errors).length > 0)
     return { errors: Object.fromEntries(Object.entries(errors).map(([field, message]) => [`${BLOCK_PREFIX}${field}`, message])) };
-  return { submission: { proposalId, changes } };
+  return { submission: { proposalId, changes: onlyEdited(payload, changes) } };
 }

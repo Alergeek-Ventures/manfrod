@@ -1077,6 +1077,7 @@ export const jobProposals = pgTable("job_proposals", {
 	threadTs: text("thread_ts"),
 	messageTs: text("message_ts"),
 	draft: jsonb().notNull(),
+	revision: integer().default(0).notNull(),
 	createdEntityId: uuid("created_entity_id"),
 	decidedByUserId: uuid("decided_by_user_id"),
 	decidedAt: timestamp("decided_at", { mode: 'date' }),
@@ -1084,6 +1085,7 @@ export const jobProposals = pgTable("job_proposals", {
 	updatedAt: timestamp("updated_at", { mode: 'date' }).default(sql`timezone('UTC'::text, now())`).notNull(),
 }, (table) => [
 	index("job_proposals_owner_idx").using("btree", table.ownerUserId.asc().nullsLast().op("uuid_ops"), table.status.asc().nullsLast().op("text_ops")),
+	uniqueIndex("job_proposals_pending_key").using("btree", table.ownerUserId.asc().nullsLast().op("uuid_ops"), table.channelId.asc().nullsLast().op("text_ops"), table.threadTs.asc().nullsLast().op("text_ops")).where(sql`(status = 'pending'::text)`),
 	index("job_proposals_thread_idx").using("btree", table.channelId.asc().nullsLast().op("text_ops"), table.threadTs.asc().nullsLast().op("text_ops"), table.status.asc().nullsLast().op("text_ops")),
 	check("job_proposals_kind_check", sql`kind = ANY (ARRAY['recurring'::text, 'task'::text])`),
 	check("job_proposals_status_check", sql`status = ANY (ARRAY['pending'::text, 'created'::text, 'cancelled'::text])`),
