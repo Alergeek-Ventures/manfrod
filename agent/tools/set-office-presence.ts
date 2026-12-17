@@ -1,27 +1,15 @@
 import { z } from "zod";
-import { formatAbsenceRange, overlappingAbsences, upsertAbsence } from "../../lib/absences.ts";
+import { addLeave, formatAbsenceRange, overlappingAbsences } from "../../lib/absences.ts";
 import { getUser, isAdmin } from "../../lib/accounts.ts";
 import { cancelReservationsForDate } from "../../lib/desks.ts";
 import { clearPresence, setPresence } from "../../lib/office/presence.ts";
 import { resolvePerson } from "../../lib/people.ts";
-import { addDays, isValidIsoDate, withWeekday } from "../../lib/time.ts";
+import { isValidIsoDate, localToday, withWeekday } from "../../lib/time.ts";
+import { followUpAbsence } from "../lib/absence-follow-up.ts";
 import { defineManfrodTool } from "../lib/define-tool.ts";
 import { refreshNote } from "../lib/desk-plan.ts";
 
 const STATUS_LABEL = { office: "w biurze", remote: "zdalnie", leave: "nieobecny/a" };
-
-function contiguousRanges(sortedDates: string[]): { startDate: string; endDate: string }[] {
-  const ranges: { startDate: string; endDate: string }[] = [];
-  for (const date of sortedDates) {
-    const last = ranges.at(-1);
-    if (last && addDays(last.endDate, 1) === date) {
-      last.endDate = date;
-    } else {
-      ranges.push({ startDate: date, endDate: date });
-    }
-  }
-  return ranges;
-}
 
 async function remainingAbsenceWarning(userId: string, who: string, sortedDays: string[]): Promise<string> {
   if (sortedDays.length === 0) return "";
@@ -34,7 +22,7 @@ async function remainingAbsenceWarning(userId: string, who: string, sortedDays: 
 
 export default defineManfrodTool({
   description:
-    'Record that someone will or won\'t be in the office on given days: in the office, remote, or away (leave). Use whenever a person says it ("jutro zdalnie", "w czwartek będę w biurze", "w piątek mnie nie ma"); it feeds the office headcount and desk plans. status leave also records an absence in absences; status clear removes an earlier statement. Without person it is the caller; setting it for someone else is admin-only.',
+    'Record that someone will or won\'t be in the office on given days: in the office, remote, or away (leave). Use whenever a person says it ("jutro zdalnie", "w czwartek będę w biurze", "w piątek mnie nie ma"); it feeds the office headcount and desk plans. status leave also records the days not yet covered by time off as an absence and, for the caller, asks in the thread about sharing it with clients; status clear removes an earlier statement. Without person it is the caller; setting it for someone else is admin-only.',
   inputSchema: z.object({
     dates: z.array(z.string()).min(1).max(31).describe("ISO dates (YYYY-MM-DD), resolved from relative ones against [Current Context]"),
     status: z.enum(["office", "remote", "leave", "clear"]),
@@ -69,34 +57,14 @@ export default defineManfrodTool({
     }
     const trimmedNote = note?.trim() || null;
     await Promise.all(days.map((date) => setPresence(target.id, date, status, "chat", trimmedNote)));
+    let asked = false;
     if (status === "leave") {
-      const freed: string[] = [];
-      for (const range of contiguousRanges(days)) {
-        const existing = await overlappingAbsences(target.id, range.startDate, range.endDate);
-        const fullyCovered = existing.some((row) => row.startDate <= range.startDate && row.endDate >= range.endDate);
-        if (fullyCovered) {
-          for (const date of days.filter((day) => day >= range.startDate && day <= range.endDate)) {
-            freed.push(...(await cancelReservationsForDate(target.id, date)).map((label) => `${label} (${date})`));
-          }
-          continue;
+      const added = await addLeave({ userId: target.id, dates: days, details: trimmedNote ?? "", source: "office_presence" });
+      if (target.id === caller.id) {
+        for (const absence of added.filter((row) => row.endDate >= localToday())) {
+          asked = (await followUpAbsence(ctx, absence)) || asked;
         }
-        const startDate = [range.startDate, ...existing.map((row) => row.startDate)].sort()[0];
-        const endDate = [range.endDate, ...existing.map((row) => row.endDate)].sort().at(-1)!;
-        const preservedDetails = [...new Set(existing.map((row) => row.details.trim()).filter(Boolean))].join("; ");
-        const result = await upsertAbsence({
-          userId: target.id,
-          startDate,
-          endDate,
-          kind: "off",
-          details: trimmedNote ?? preservedDetails,
-          access: ["internal"],
-          source: "office_presence",
-        });
-        freed.push(...result.freedDesks);
       }
-      const uniqueFreed = [...new Set(freed)];
-      const released = uniqueFreed.length > 0 ? ` Released their desk reservations: ${uniqueFreed.join(", ")}.` : "";
-      return `Saved: ${who} ${STATUS_LABEL[status]} on ${days.map(withWeekday).join(", ")}.${released}${await refreshNote(days)}`;
     }
     const freed =
       status === "office"
@@ -108,6 +76,7 @@ export default defineManfrodTool({
           ).flat();
     const released = freed.length > 0 ? ` Released their desk reservations: ${freed.join(", ")}.` : "";
     const warning = status === "office" ? await remainingAbsenceWarning(target.id, who, days) : "";
-    return `Saved: ${who} ${STATUS_LABEL[status]} on ${days.map(withWeekday).join(", ")}.${released}${warning}${await refreshNote(days)}`;
+    const sharing = asked ? " Asked in the thread whether to share it with clients; don't ask again." : "";
+    return `Saved: ${who} ${STATUS_LABEL[status]} on ${days.map(withWeekday).join(", ")}.${released}${warning}${sharing}${await refreshNote(days)}`;
   },
 });

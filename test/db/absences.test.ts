@@ -5,7 +5,7 @@ const enabled = Boolean(process.env.TEST_DATABASE_URL);
 if (enabled) process.env.DATABASE_URL = process.env.TEST_DATABASE_URL;
 
 const { findOrCreateBySlackId } = await import("../../lib/accounts.ts");
-const { deleteAbsences, listAbsences, overlappingAbsences, upsertAbsence } = await import("../../lib/absences.ts");
+const { addLeave, deleteAbsences, listAbsences, overlappingAbsences, upsertAbsence } = await import("../../lib/absences.ts");
 const { loadExplicit } = await import("../../lib/office/presence-sources.ts");
 const { setPresence } = await import("../../lib/office/presence-store.ts");
 
@@ -30,25 +30,88 @@ describe.skipIf(!enabled)("absences store", () => {
     expect(await visible(["internal"], { from: "2031-06-03", to: "2031-06-05" })).toEqual([team.id, acme.id]);
   });
 
-  it("merges every overlapping row into one and keeps all their access levels", async () => {
+  it("merges overlapping rows on a correction without widening access", async () => {
     const [user, other] = await Promise.all([person(), person()]);
-    const first = await record(user.id, "2031-07-01", "2031-07-03", ["internal"]);
-    await record(user.id, "2031-07-05", "2031-07-07", ["external/acme"]);
+    const first = await record(user.id, "2031-07-01", "2031-07-03", ["internal", "external/all", "external/acme"]);
+    await record(user.id, "2031-07-05", "2031-07-07", ["internal", "external/acme"]);
     const { absence: later } = await record(user.id, "2031-07-20", "2031-07-21", ["internal"]);
     const { absence: foreign } = await record(other.id, "2031-07-01", "2031-07-07", ["internal"]);
 
     const merged = await record(user.id, "2031-07-02", "2031-07-06", ["external/all"], "Grecja");
-    expect(first.outcome).toBe("created");
     expect(merged.outcome).toBe("replaced");
     expect(merged.absence).toMatchObject({
       id: first.absence.id,
       startDate: "2031-07-02",
       endDate: "2031-07-06",
       details: "Grecja",
+      access: ["internal", "external/acme"],
     });
-    expect([...merged.absence.access].sort()).toEqual(["external/acme", "external/all", "internal"]);
     expect((await overlappingAbsences(user.id, "2031-07-01", "2031-07-31")).map((row) => row.id)).toEqual([first.absence.id, later.id]);
     expect((await overlappingAbsences(other.id, "2031-07-01", "2031-07-31")).map((row) => row.id)).toEqual([foreign.id]);
+  });
+
+  it("falls back to the narrowest level when corrected rows share none", async () => {
+    const user = await person();
+    await record(user.id, "2031-07-01", "2031-07-02", ["internal"]);
+    await record(user.id, "2031-07-03", "2031-07-04", ["external/acme"]);
+    expect((await record(user.id, "2031-07-01", "2031-07-04", ["external/all"])).absence.access).toEqual(["internal"]);
+    await record(user.id, "2031-07-06", "2031-07-07", [`private/${user.id}`]);
+    expect((await record(user.id, "2031-07-01", "2031-07-07", ["internal"])).absence.access).toEqual([`private/${user.id}`]);
+  });
+
+  it("adds only uncovered leave days, so shared holidays stay as they were and cancelling an added day keeps them", async () => {
+    const user = await person();
+    const { absence: holiday } = await record(user.id, "2031-12-22", "2031-12-25", ["internal", "external/all"], "urlop świąteczny");
+    expect(await addLeave({ userId: user.id, dates: ["2031-12-23"], details: "lekarz", source: "office_presence" })).toEqual([]);
+
+    const added = await addLeave({
+      userId: user.id,
+      dates: ["2031-12-29", "2031-12-25", "2031-12-26"],
+      details: "wizyta u lekarza",
+      source: "office_presence",
+    });
+    expect(added.map((row) => [row.startDate, row.endDate, row.access])).toEqual([
+      ["2031-12-26", "2031-12-26", ["internal"]],
+      ["2031-12-29", "2031-12-29", ["internal"]],
+    ]);
+    expect((await listAbsences(["external/all"], { userId: user.id })).map((row) => row.details)).toEqual(["urlop świąteczny"]);
+
+    await deleteAbsences(user.id, "2031-12-26", "2031-12-26");
+    const left = await overlappingAbsences(user.id, "2031-12-01", "2031-12-31");
+    expect(left.map((row) => row.id)).toEqual([holiday.id, added[1].id]);
+    expect(left[0]).toEqual(holiday);
+  });
+
+  it("splits, trims or removes work away around leave days, keeping its own details and access", async () => {
+    const user = await person();
+    const away = (startDate: string, endDate: string) =>
+      upsertAbsence({
+        userId: user.id,
+        startDate,
+        endDate,
+        kind: "working_away",
+        details: "Sztokholm",
+        access: ["internal", "external/acme"],
+      });
+    await away("2031-09-01", "2031-10-31");
+    await away("2031-11-03", "2031-11-03");
+    await addLeave({
+      userId: user.id,
+      dates: ["2031-09-01", "2031-09-10", "2031-11-03"],
+      details: "L4",
+      source: "office_presence",
+    });
+
+    const rows = await overlappingAbsences(user.id, "2031-09-01", "2031-11-30");
+    expect(rows.map((row) => [row.startDate, row.endDate, row.kind, row.details])).toEqual([
+      ["2031-09-01", "2031-09-01", "off", "L4"],
+      ["2031-09-02", "2031-09-09", "working_away", "Sztokholm"],
+      ["2031-09-10", "2031-09-10", "off", "L4"],
+      ["2031-09-11", "2031-10-31", "working_away", "Sztokholm"],
+      ["2031-11-03", "2031-11-03", "off", "L4"],
+    ]);
+    const client = await listAbsences(["external/acme"], { userId: user.id });
+    expect(client.map((row) => row.details)).toEqual(["Sztokholm", "Sztokholm"]);
   });
 
   it("deletes the person's overlapping absences together with their leave statements", async () => {

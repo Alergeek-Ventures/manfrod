@@ -35,6 +35,16 @@ export async function flagMessage(channelId: string, ts: string, action: string,
     });
 }
 
+export async function settleMessage(channelId: string, ts: string) {
+  await db
+    .insert(memoryPendingOps)
+    .values({ channelId, ts, flag: { action: "ignore" }, ops: [], expiresAt: expiry(OPS_TTL_MS) })
+    .onConflictDoUpdate({
+      target: [memoryPendingOps.channelId, memoryPendingOps.ts],
+      set: { flag: sql`COALESCE(${memoryPendingOps.flag}, excluded.flag)`, expiresAt: expiry(OPS_TTL_MS) },
+    });
+}
+
 export async function addOp(channelId: string, ts: string, op: PendingOp) {
   await db
     .insert(memoryPendingOps)

@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { absenceKindLabel, deleteAbsences, formatAbsenceRange } from "../../lib/absences.ts";
 import { flaggable } from "../../lib/agent/context.ts";
-import { flagMessage } from "../../lib/memory/pending.ts";
+import { settleMessage } from "../../lib/memory/pending.ts";
 import { compareDates, isValidIsoDate } from "../../lib/time.ts";
 import { defineManfrodTool } from "../lib/define-tool.ts";
 
@@ -22,13 +22,14 @@ export default defineManfrodTool({
     if (deleted.length === 0) return `Brak zapisanej nieobecności w ${start_date}..${endDate}, nic nie usunięto.`;
     const message = flaggable(ctx.msgCtx);
     if (message) {
-      await flagMessage(message.channel, message.ts, "ignore");
+      await settleMessage(message.channel, message.ts);
     }
     const summary = deleted
-      .map(
-        (row) =>
-          `${formatAbsenceRange(row.startDate, row.endDate)} (${absenceKindLabel(row.kind)}${row.details ? ` — ${row.details}` : ""})`,
-      )
+      .map((row) => {
+        const readable = row.access.some((level) => ctx.readableLevels.includes(level));
+        const detail = readable && row.details ? ` — ${row.details}` : "";
+        return `${formatAbsenceRange(row.startDate, row.endDate)} (${absenceKindLabel(row.kind)}${detail})`;
+      })
       .join("; ");
     const plans = refreshedPlans.length > 0 ? `\nUpdated the posted desk plan for ${refreshedPlans.join(", ")}.` : "";
     return `Usunięto nieobecność: ${summary}${plans}`;

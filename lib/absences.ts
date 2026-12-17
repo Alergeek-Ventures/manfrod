@@ -4,9 +4,9 @@ import { db, tables } from "./db/index.ts";
 import type { Absence } from "./db/schema.ts";
 import { cancelReservationsBetween } from "./desks.ts";
 import { logger } from "./log.ts";
-import { accessOverlaps } from "./memory/access.ts";
+import { accessOverlaps, isPrivate, privateLevel } from "./memory/access.ts";
 import { refreshPlans } from "./office/plan.ts";
-import { compareDates, datesBetween, isValidIsoDate, localToday } from "./time.ts";
+import { addDays, compareDates, datesBetween, isValidIsoDate, localToday } from "./time.ts";
 
 const { absences, officePresence, users } = tables;
 const log = logger("Absences");
@@ -124,6 +124,91 @@ function upcomingDates(ranges: { startDate: string; endDate: string }[], today: 
   return [...days].sort();
 }
 
+function sharedAccess(userId: string, rows: Absence[]): string[] {
+  const shared = rows[0].access.filter((level) => rows.every((row) => row.access.includes(level)));
+  if (shared.length > 0) return shared;
+  return rows.some((row) => isPrivate(row.access)) ? [privateLevel(userId)] : ["internal"];
+}
+
+interface DateRange {
+  startDate: string;
+  endDate: string;
+}
+
+function contiguousRanges(dates: string[]): DateRange[] {
+  const ranges: DateRange[] = [];
+  for (const date of [...new Set(dates)].sort()) {
+    const last = ranges.at(-1);
+    if (last && addDays(last.endDate, 1) === date) last.endDate = date;
+    else ranges.push({ startDate: date, endDate: date });
+  }
+  return ranges;
+}
+
+function subtractRanges(from: DateRange[], cuts: DateRange[]): DateRange[] {
+  return cuts.reduce(
+    (ranges, cut) =>
+      ranges.flatMap((range) => {
+        if (cut.endDate < range.startDate || cut.startDate > range.endDate) return [range];
+        const before = { startDate: range.startDate, endDate: addDays(cut.startDate, -1) };
+        const after = { startDate: addDays(cut.endDate, 1), endDate: range.endDate };
+        return [before, after].filter((part) => part.startDate <= part.endDate);
+      }),
+    from,
+  );
+}
+
+export async function addLeave(input: { userId: string; dates: string[]; details: string; source: string }): Promise<Absence[]> {
+  if (!isUuid(input.userId)) throw new Error("userId must be a valid UUID");
+  if (input.dates.length === 0 || !input.dates.every(isValidIsoDate)) throw new Error("Invalid absence dates");
+  const requested = contiguousRanges(input.dates);
+  return db.transaction(async (tx) => {
+    const overlapping = await tx
+      .select()
+      .from(absences)
+      .where(
+        and(
+          eq(absences.userId, input.userId),
+          lte(absences.startDate, requested.at(-1)!.endDate),
+          gte(absences.endDate, requested[0].startDate),
+        ),
+      )
+      .for("update");
+    for (const row of overlapping.filter(({ kind }) => kind === "working_away")) {
+      const [first, ...rest] = subtractRanges([{ startDate: row.startDate, endDate: row.endDate }], requested);
+      if (!first) {
+        await tx.delete(absences).where(eq(absences.id, row.id));
+        continue;
+      }
+      if (first.startDate === row.startDate && first.endDate === row.endDate) continue;
+      await tx
+        .update(absences)
+        .set({ ...first, updatedAt: new Date() })
+        .where(eq(absences.id, row.id));
+      const { userId, kind, details, access, source } = row;
+      if (rest.length > 0) await tx.insert(absences).values(rest.map((part) => ({ ...part, userId, kind, details, access, source })));
+    }
+    const missing = subtractRanges(
+      requested,
+      overlapping.filter(({ kind }) => kind === "off"),
+    );
+    if (missing.length === 0) return [];
+    return tx
+      .insert(absences)
+      .values(
+        missing.map((range) => ({
+          ...range,
+          userId: input.userId,
+          kind: "off",
+          details: input.details.trim(),
+          access: ["internal"],
+          source: input.source,
+        })),
+      )
+      .returning();
+  });
+}
+
 export async function upsertAbsence(input: UpsertAbsenceInput): Promise<UpsertAbsenceResult> {
   if (!isUuid(input.userId)) throw new Error("userId must be a valid UUID");
   if (!isValidIsoDate(input.startDate) || !isValidIsoDate(input.endDate)) throw new Error("Invalid absence dates");
@@ -165,7 +250,6 @@ export async function upsertAbsence(input: UpsertAbsenceInput): Promise<UpsertAb
         ),
       );
     }
-    const mergedAccess = [...new Set([...overlapping.flatMap((row) => row.access), ...access])];
     const [updated] = await tx
       .update(absences)
       .set({
@@ -173,7 +257,7 @@ export async function upsertAbsence(input: UpsertAbsenceInput): Promise<UpsertAb
         endDate: input.endDate,
         kind: input.kind,
         details,
-        access: mergedAccess,
+        access: sharedAccess(input.userId, overlapping),
         source,
         updatedAt: new Date(),
       })

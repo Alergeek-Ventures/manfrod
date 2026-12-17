@@ -341,12 +341,8 @@ async function createAbsence(result: Result, message: BufferedMessage, batch: Ba
   const note = noteOrText(result, message);
   const kind = result.working === true ? "working_away" : "off";
   const overlapping = (await overlappingAbsences(userId, startDate, endDate)).length > 0;
-
-  if (overlapping && !reported && (result.flagged === true || result.replaces === true)) {
-    await upsertAbsence({ userId, startDate, endDate, kind, details: note, access: writeAccess, source: "classifier" });
-    return;
-  }
-  if (overlapping) {
+  const replacing = overlapping && !reported && (result.flagged === true || result.replaces === true);
+  if (overlapping && !replacing) {
     log.debug(`Classifier create_absence: already covered for ${userId}, skipping`);
     return;
   }
@@ -362,7 +358,7 @@ async function createAbsence(result: Result, message: BufferedMessage, batch: Ba
   });
 
   const absence: AbsenceRecordedData = { userId, startDate, endDate, working: kind === "working_away", details: note };
-  const proposal = reported ? null : escalationProposal(batch, writeAccess, "absence");
+  const proposal = reported ? null : escalationProposal(batch, saved.access, "absence");
   const asked =
     proposal !== null &&
     (await postEscalationQuestion(
@@ -370,10 +366,10 @@ async function createAbsence(result: Result, message: BufferedMessage, batch: Ba
       message,
       { nodeId: null, absenceId: saved.id, content: note },
       proposal,
-      writeAccess,
+      saved.access,
       absence,
     ));
-  await sendEvent(asked ? EVENTS.absenceAsked : EVENTS.absenceRecorded, absence);
+  if (asked || !replacing) await sendEvent(asked ? EVENTS.absenceAsked : EVENTS.absenceRecorded, absence);
 }
 
 export const absenceFreesDesks = (_result: Result) => true;
@@ -770,6 +766,11 @@ export async function preselectedLevels(botTs: string): Promise<string[]> {
 
 const formatLevels = (levels: string[]) => levels.map((level) => `\`${level}\``).join(", ");
 
+async function recordedAbsenceId({ userId, startDate, endDate }: AbsenceRecordedData): Promise<string | null> {
+  const rows = await overlappingAbsences(userId, startDate, endDate);
+  return rows.find((row) => row.startDate === startDate && row.endDate === endDate)?.id ?? null;
+}
+
 async function applyEscalation(levels: string[], payload: ConfirmationPayload): Promise<string> {
   const language = payload.lang ?? "en";
   const writeAccess = payload.write_access;
@@ -779,25 +780,26 @@ async function applyEscalation(levels: string[], payload: ConfirmationPayload): 
       : `👌 OK, the note stays ${currentLevelText("en", writeAccess)}.`;
   }
 
+  const absenceId = payload.absence_id ?? (payload.absence ? await recordedAbsenceId(payload.absence) : null);
   const applied: string[] = [];
   const failed: string[] = [];
   const ordered = [...levels].sort((a, b) => (a === "internal" ? 0 : 1) - (b === "internal" ? 0 : 1));
   for (const level of ordered) {
-    if (payload.absence_id) {
+    if (absenceId) {
       try {
-        const updated = await addAbsenceAccess(payload.absence_id, level);
+        const updated = await addAbsenceAccess(absenceId, level);
         if (updated) {
           applied.push(level);
         } else {
           failed.push(level);
         }
       } catch (error) {
-        log.warn(`Classifier widen_absence_access failed for ${payload.absence_id}: ${(error as Error).message}`);
+        log.warn(`Classifier widen_absence_access failed for ${absenceId}: ${(error as Error).message}`);
         failed.push(level);
       }
       continue;
     }
-    if (!payload.node_id) {
+    if (payload.absence || !payload.node_id) {
       failed.push(level);
       continue;
     }

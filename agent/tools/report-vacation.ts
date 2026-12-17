@@ -1,13 +1,11 @@
 import { z } from "zod";
 import { absenceKindLabel, formatAbsenceRange, overlappingAbsences, upsertAbsence } from "../../lib/absences.ts";
 import { flaggable } from "../../lib/agent/context.ts";
-import { EVENTS, sendEvent, type AbsenceRecordedData } from "../../lib/inngest/client.ts";
 import { isPrivate } from "../../lib/memory/access.ts";
-import { postAbsenceEscalation } from "../../lib/memory/classifier.ts";
-import { flagMessage } from "../../lib/memory/pending.ts";
+import { settleMessage } from "../../lib/memory/pending.ts";
 import { compareDates, isValidIsoDate, withWeekday } from "../../lib/time.ts";
+import { followUpAbsence } from "../lib/absence-follow-up.ts";
 import { defineManfrodTool } from "../lib/define-tool.ts";
-import { absenceNote } from "../lib/vacation.ts";
 
 export default defineManfrodTool({
   keepSecretPlaceholders: true,
@@ -67,34 +65,11 @@ export default defineManfrodTool({
         source: "tool",
       });
 
-      const summary = await absenceNote(ctx.userId, start_date, end_date, isWorking, details);
-      const eventData: AbsenceRecordedData = {
-        userId: ctx.userId,
-        startDate: start_date,
-        endDate: end_date,
-        working: isWorking,
-        details: detailsText || summary,
-      };
-
-      let asked = false;
       const message = flaggable(ctx.msgCtx);
       if (message) {
-        await flagMessage(message.channel, message.ts, "ignore");
+        await settleMessage(message.channel, message.ts);
       }
-      if (outcome === "created" && message && !absence.access.includes("external/all")) {
-        asked = await postAbsenceEscalation({
-          channelId: message.channel,
-          threadTs: ctx.msgCtx.threadTs ?? message.ts,
-          authorSlackId: ctx.msgCtx.slackUserId ?? undefined,
-          absenceId: absence.id,
-          content: summary,
-          writeAccess: access,
-          absence: eventData,
-        });
-      }
-      if (outcome === "created") {
-        await sendEvent(asked ? EVENTS.absenceAsked : EVENTS.absenceRecorded, eventData);
-      }
+      const asked = await followUpAbsence(ctx, absence, outcome);
 
       const range = formatAbsenceRange(start_date, end_date);
       const freed = freedDesks.length > 0 ? ` Zwolniłem rezerwacje biurek: ${freedDesks.join(", ")}.` : "";
