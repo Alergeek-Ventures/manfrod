@@ -335,7 +335,7 @@ export async function disconnect(userId: string, provider: string): Promise<void
   await db.delete(mcpConnections).where(and(eq(mcpConnections.userId, userId), eq(mcpConnections.provider, provider)));
 }
 
-const REJECTED_TOKEN_ERRORS = new Set(["rejected", "no_token", "no_refresh_token", "client_not_registered"]);
+const REJECTED_TOKEN_ERRORS = new Set(["rejected", "expired", "no_token", "no_refresh_token", "client_not_registered"]);
 
 export const isTokenRejected = (error: string) => REJECTED_TOKEN_ERRORS.has(error);
 
@@ -355,7 +355,9 @@ export function mcpAvailability(
 }
 
 export async function ensureValidToken(connection: McpConnection): Promise<McpResult<string>> {
-  if (connection.status === "disconnected") return { ok: false, error: "disconnected" };
+  if (awaitsReconnect(connection)) {
+    return { ok: false, error: connection.status === "disconnected" ? "disconnected" : "expired" };
+  }
   if (!connection.accessToken) return { ok: false, error: "no_token" };
   if (connection.expiresAt && connection.expiresAt.getTime() - Date.now() < 60_000) return refreshToken(connection);
   return { ok: true, value: connection.accessToken };
