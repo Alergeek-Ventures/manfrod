@@ -22,6 +22,9 @@ export default defineManfrodTool({
     timezone: z.string().optional().describe("IANA timezone (default: 'Europe/Warsaw'). Examples: 'UTC', 'America/New_York'"),
   }),
   async execute(args, ctx) {
+    if (ctx.kind === "slack") {
+      return "In a live Slack conversation, don't create recurring jobs directly: agree on the details with the person and call propose-job (kind: 'recurring') first so they can review, edit, and confirm the card.";
+    }
     const tooFrequent = frequencyError(args.cron, args.timezone ?? "Europe/Warsaw");
     if (tooFrequent) return `Failed to create recurring reminder: cron ${tooFrequent}`;
     try {

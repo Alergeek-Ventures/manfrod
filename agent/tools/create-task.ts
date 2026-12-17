@@ -81,6 +81,9 @@ export default defineManfrodTool({
   label: { start: ({ title }) => `Start task: ${title}` },
   async execute(input, ctx, runtime) {
     if (ctx.kind === SELF_REVIEW_KIND) return "Self-review can't start tasks.";
+    if (ctx.kind === "slack") {
+      return "In a live Slack conversation, don't start long-running tasks directly: agree on the details with the person and call propose-job (kind: 'task') first so they can review, edit, and confirm the card.";
+    }
     const thread = await taskThread(input, ctx, runtime);
     if (typeof thread === "string") return thread;
     const { pendingRun, ...place } = thread;

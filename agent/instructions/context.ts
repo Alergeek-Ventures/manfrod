@@ -10,7 +10,9 @@ export default defineDynamic({
         return defineInstructions({ content: await skillRunnerPrompt(tool.msgCtx.channel, tool.userId) });
       }
       const channel = tool.sessionKey ? null : tool.msgCtx.channel;
-      return defineInstructions({ content: await buildSystemPrompt(tool.userId, tool.sessionKey, tool.readableLevels, channel) });
+      return defineInstructions({
+        content: await buildSystemPrompt(tool.userId, tool.sessionKey, tool.readableLevels, channel, tool.recurringReminderId),
+      });
     },
   },
 });

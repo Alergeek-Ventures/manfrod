@@ -16,6 +16,16 @@ import { logger } from "../log.ts";
 import { handlePlanAction, handlePlanSubmission } from "../office/plan-actions.ts";
 import { PLAN_ACTION_IDS, PLAN_CALLBACK_IDS } from "../office/plan-message.ts";
 import { CAPABILITY_APPROVE_ACTION_ID, CAPABILITY_REJECT_ACTION_ID, handleCapabilityDecision } from "../tasks/capabilities.ts";
+import {
+  handleProposalAction,
+  handleProposalSubmission,
+  JOB_PROPOSAL_CANCEL_ACTION_ID,
+  JOB_PROPOSAL_CONFIRM_ACTION_ID,
+  JOB_PROPOSAL_EDIT_ACTION_ID,
+  JOB_PROPOSAL_MODAL_CALLBACK_ID,
+  PROPOSAL_ACTION_IDS,
+  readProposalSubmission,
+} from "../tasks/job-proposals.ts";
 import { preselectedLevels, resolveEscalation } from "../memory/classifier.ts";
 import { CARD_LINK_ACTION_PREFIX } from "./cards.ts";
 import { FEEDBACK_ACTION_ID, recordFeedback, REMOVE_ACTION_ID, removeMessage } from "./feedback.ts";
@@ -35,6 +45,9 @@ const OWNED_ACTIONS = new Set([
   SECRET_ADD_ACTION_ID,
   CAPABILITY_APPROVE_ACTION_ID,
   CAPABILITY_REJECT_ACTION_ID,
+  JOB_PROPOSAL_CONFIRM_ACTION_ID,
+  JOB_PROPOSAL_EDIT_ACTION_ID,
+  JOB_PROPOSAL_CANCEL_ACTION_ID,
   "memory_escalation_save",
   "memory_escalation_cancel",
   "memory_escalation_levels",
@@ -63,6 +76,7 @@ async function handleBlockActions(payload: Record<string, any>) {
   const channelId: string | undefined = payload.channel?.id;
   const botTs: string | undefined = payload.message?.ts;
   if (PLAN_ACTION_IDS.has(action.action_id)) return handlePlanAction(payload);
+  if (PROPOSAL_ACTION_IDS.has(action.action_id)) return handleProposalAction(payload);
 
   switch (action.action_id) {
     case "linear_connect":
@@ -133,9 +147,10 @@ export function interceptInteractivity(headers: Headers, body: string): Intercep
 
   const ownedSubmission = payload.type === "view_submission" && payload.view?.callback_id === CONNECT_CALLBACK_ID;
   const secretSubmission = payload.type === "view_submission" && payload.view?.callback_id === SECRET_CALLBACK_ID;
+  const proposalSubmission = payload.type === "view_submission" && payload.view?.callback_id === JOB_PROPOSAL_MODAL_CALLBACK_ID;
   const planSubmission = payload.type === "view_submission" && PLAN_CALLBACK_IDS.has(payload.view?.callback_id);
   const ownedAction = payload.type === "block_actions" && isOwnedAction(payload.actions?.[0]?.action_id);
-  if (!ownedSubmission && !secretSubmission && !planSubmission && !ownedAction) return null;
+  if (!ownedSubmission && !secretSubmission && !proposalSubmission && !planSubmission && !ownedAction) return null;
 
   if (!verifySlackSignature(headers, body))
     return { response: new Response("invalid signature", { status: 401 }), work: Promise.resolve() };
@@ -147,6 +162,17 @@ export function interceptInteractivity(headers: Headers, body: string): Intercep
     }
     const work = handleSecretSubmission(payload, read.submission).catch((error) =>
       log.error(`Slack EventHandler secret submission failed: ${(error as Error).message}`),
+    );
+    return { response: new Response(null, { status: 200 }), work };
+  }
+
+  if (proposalSubmission) {
+    const read = readProposalSubmission(payload);
+    if ("errors" in read) {
+      return { response: Response.json({ response_action: "errors", errors: read.errors }), work: Promise.resolve() };
+    }
+    const work = handleProposalSubmission(payload, read.submission).catch((error) =>
+      log.error(`Slack EventHandler proposal submission failed: ${(error as Error).message}`),
     );
     return { response: new Response(null, { status: 200 }), work };
   }

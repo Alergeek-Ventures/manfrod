@@ -39,14 +39,14 @@ const create = (await import("../../agent/tools/create-recurring-reminder.ts")).
 const list = (await import("../../agent/tools/list-recurring-reminders.ts")).default as unknown as Tool;
 const remove = (await import("../../agent/tools/delete-recurring-reminder.ts")).default as unknown as Tool;
 
-const ctx = (userId: string) => ({
+const ctx = (userId: string, kind = "slack") => ({
   toolName: "update-recurring-reminder",
   session: {
     id: "s",
     auth: {
       current: {
         principalId: userId,
-        attributes: { userId, kind: "slack", readableLevels: ["internal"], writeAccess: ["internal"], channelId: "C1", threadTs: "1.1" },
+        attributes: { userId, kind, readableLevels: ["internal"], writeAccess: ["internal"], channelId: "C1", threadTs: "1.1" },
       },
       initiator: null,
     },
@@ -121,16 +121,24 @@ describe("delete-recurring-reminder", () => {
 });
 
 describe("create-recurring-reminder", () => {
-  it("refuses a schedule that runs more than four times a day and creates a daily one", async () => {
-    const frequent = await create.execute({ name: "usage", cron: "0 9-17 * * 1-5", instructions: "x" }, ctx("franek"));
+  it("refuses direct creation in a live Slack conversation and points to propose-job", async () => {
+    const result = await create.execute({ name: "brief", cron: "0 8 * * *", instructions: "x" }, ctx("franek", "slack"));
+    expect(result).toContain("propose-job");
+    expect(reminders.createRecurringReminder).not.toHaveBeenCalled();
+  });
+
+  it("refuses a schedule that runs more than four times a day and creates a daily one in background runs", async () => {
+    const frequent = await create.execute({ name: "usage", cron: "0 9-17 * * 1-5", instructions: "x" }, ctx("franek", "trigger"));
     expect(frequent).toContain("Failed to create recurring reminder");
     expect(frequent).toContain("up to 9 times a day");
-    const daily = await create.execute({ name: "brief", cron: "0 8 * * *", instructions: "x" }, ctx("franek"));
+    const daily = await create.execute({ name: "brief", cron: "0 8 * * *", instructions: "x" }, ctx("franek", "trigger"));
     expect(daily).toBe("Created recurring reminder 'brief' with cron '0 8 * * *' (Europe/Warsaw).");
   });
 
   it("returns the validation error for a schedule faster than hourly", async () => {
     reminders.createRecurringReminder.mockRejectedValueOnce(new Error("cron: runs more often than once an hour"));
-    expect(await create.execute({ name: "spam", cron: "0,30 8 * * *", instructions: "x" }, ctx("franek"))).toContain("once an hour");
+    expect(await create.execute({ name: "spam", cron: "0,30 8 * * *", instructions: "x" }, ctx("franek", "trigger"))).toContain(
+      "once an hour",
+    );
   });
 });

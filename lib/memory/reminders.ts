@@ -1,6 +1,6 @@
 import { Cron } from "croner";
 import { and, asc, eq } from "drizzle-orm";
-import { db, tables } from "../db/index.ts";
+import { db, tables, type Db } from "../db/index.ts";
 import type { RecurringReminder, User } from "../db/schema.ts";
 import { emit } from "../events/index.ts";
 import { cancelPendingTriggerJobs } from "../jobs/index.ts";
@@ -110,31 +110,55 @@ export async function getRecurringReminder(userId: string, id: string): Promise<
   return row ?? null;
 }
 
-export async function createRecurringReminder(
+export interface NewRecurringReminder {
+  name: string;
+  cron: string;
+  instructions: string;
+  timezone?: string;
+  enabled?: boolean;
+}
+
+const isNameTaken = (error: unknown) => {
+  const { code, cause } = error as { code?: string; cause?: { code?: string } };
+  return (cause?.code ?? code) === "23505";
+};
+
+export async function getRecurringReminderByName(name: string): Promise<RecurringReminder | null> {
+  const [row] = await db.select().from(recurringReminders).where(eq(recurringReminders.name, name)).limit(1);
+  return row ?? null;
+}
+
+export async function insertRecurringReminder(
+  executor: Pick<Db, "insert">,
   userId: string,
-  attrs: { name: string; cron: string; instructions: string; timezone?: string; enabled?: boolean },
+  attrs: NewRecurringReminder,
 ): Promise<RecurringReminder> {
   const values = { ...attrs, timezone: attrs.timezone ?? "Europe/Warsaw" };
   validate(values, true);
 
-  let reminder: RecurringReminder;
   try {
-    [reminder] = await db
+    const [reminder] = await executor
       .insert(recurringReminders)
       .values({ ...values, userId })
       .returning();
+    return reminder;
   } catch (error) {
-    if (String((error as { code?: string }).code) === "23505") {
-      throw new ValidationError({ name: "has already been taken" });
-    }
+    if (isNameTaken(error)) throw new ValidationError({ name: "has already been taken" });
     throw error;
   }
+}
 
+export function announceReminderCreated(reminder: RecurringReminder): void {
   emit("recurring_reminder_created", {
-    userId,
+    userId: reminder.userId,
     source: "memory",
     meta: { reminder_id: reminder.id, name: reminder.name },
   });
+}
+
+export async function createRecurringReminder(userId: string, attrs: NewRecurringReminder): Promise<RecurringReminder> {
+  const reminder = await insertRecurringReminder(db, userId, attrs);
+  announceReminderCreated(reminder);
   return reminder;
 }
 

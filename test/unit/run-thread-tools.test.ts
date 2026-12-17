@@ -146,10 +146,16 @@ describe("thread-bound tools in a run Manfrod started", () => {
     expect(mocks.addPendingBinding).toHaveBeenCalledWith("s1:turn-1", { taskId: "task-1" });
   });
 
-  it("create-task attaches to the conversation's thread directly when there is one", async () => {
-    await createTask.execute(taskInput(), ctx({ kind: "slack", threadTs: "5.1" }));
+  it("create-task attaches to the conversation's thread directly in a non-slack run when there is one", async () => {
+    await createTask.execute(taskInput(), ctx({ kind: "trigger", threadTs: "5.1" }));
     expect(mocks.createTask).toHaveBeenCalledWith(expect.objectContaining({ channelId: "D1", threadTs: "5.1" }));
     expect(mocks.addPendingBinding).not.toHaveBeenCalled();
+  });
+
+  it("create-task refuses direct creation in a live slack chat and points to propose-job", async () => {
+    const result = await createTask.execute(taskInput(), ctx({ kind: "slack", threadTs: "5.1" }));
+    expect(result).toContain("propose-job");
+    expect(mocks.createTask).not.toHaveBeenCalled();
   });
 
   it("schedule-followup-check keeps the follow-up pending on the run", async () => {

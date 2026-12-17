@@ -1,6 +1,6 @@
 import { and, asc, desc, eq, gte, inArray, isNotNull } from "drizzle-orm";
 import { getUser, isAdmin, isUuid } from "../accounts.ts";
-import { db, tables } from "../db/index.ts";
+import { db, tables, type Db } from "../db/index.ts";
 import type { AgentTask, AgentTaskUpdate } from "../db/schema.ts";
 import { cancelJob, enqueue } from "../jobs/index.ts";
 import { addDays, dateIsoInZone, formatLocal, zonedParts, zonedToUtc } from "../time.ts";
@@ -15,8 +15,8 @@ export const CLOSED_STATUSES = ["done", "cancelled", "failed"] as const;
 export type ClosedStatus = (typeof CLOSED_STATUSES)[number];
 
 const WORK_START = "08:00";
-const WORK_START_HOUR = 8;
-const WORK_END_HOUR = 18;
+export const WORK_START_HOUR = 8;
+export const WORK_END_HOUR = 18;
 const CONTACT_LOOKBACK_DAYS = 30;
 const CLIP = 300;
 const PLAN_CLIP = 2000;
@@ -37,8 +37,8 @@ export function withinWorkingHours(date: Date): Date {
 
 export const clampInterval = (minutes: number) => Math.min(MAX_CHECK_MINUTES, Math.max(MIN_CHECK_MINUTES, Math.round(minutes)));
 
-export const isFinalCheck = (task: Pick<AgentTask, "checks" | "deadline">, now = Date.now()) =>
-  task.checks >= MAX_CHECKS || (task.deadline !== null && task.deadline.getTime() <= now);
+export const isFinalCheck = (task: Pick<AgentTask, "checks" | "deadline" | "maxChecks">, now = Date.now()) =>
+  task.checks >= (task.maxChecks ?? MAX_CHECKS) || (task.deadline !== null && task.deadline.getTime() <= now);
 
 export interface NewTask {
   ownerUserId: string;
@@ -53,10 +53,11 @@ export interface NewTask {
   checkEveryMinutes: number;
   firstCheckAt: Date | null;
   deadline: Date | null;
+  maxChecks?: number | null;
 }
 
-export async function createTask(input: NewTask): Promise<AgentTask> {
-  const [task] = await db
+export async function insertTask(executor: Pick<Db, "insert">, input: Omit<NewTask, "firstCheckAt">): Promise<AgentTask> {
+  const [task] = await executor
     .insert(agentTasks)
     .values({
       ownerUserId: input.ownerUserId,
@@ -70,10 +71,19 @@ export async function createTask(input: NewTask): Promise<AgentTask> {
       writeAccess: input.writeAccess,
       checkEveryMinutes: clampInterval(input.checkEveryMinutes),
       deadline: input.deadline,
+      maxChecks: input.maxChecks ?? null,
     })
     .returning();
-  const at = input.firstCheckAt ?? new Date(Date.now() + task.checkEveryMinutes * 60_000);
+  return task;
+}
+
+export async function scheduleFirstCheck(task: AgentTask, firstCheckAt: Date | null): Promise<AgentTask> {
+  const at = firstCheckAt ?? new Date(Date.now() + task.checkEveryMinutes * 60_000);
   return { ...task, nextCheckAt: await scheduleCheck(task, at) };
+}
+
+export async function createTask({ firstCheckAt, ...input }: NewTask): Promise<AgentTask> {
+  return scheduleFirstCheck(await insertTask(db, input), firstCheckAt);
 }
 
 export async function getTask(id: string): Promise<AgentTask | null> {
@@ -192,7 +202,7 @@ export async function canManage(task: AgentTask, userId: string, channelId: stri
 
 export function describeTask(task: AgentTask): string {
   const next = task.nextCheckAt ? `next check ${formatLocal(task.nextCheckAt)}` : "no check scheduled";
-  return `- ${task.id} "${task.title}" [${task.status}, ${next}, ${task.checks} check(s) so far${task.deadline ? `, deadline ${formatLocal(task.deadline)}` : ""}]\n  Goal: ${clip(task.goal)}\n  Done when: ${clip(task.successCriteria)}`;
+  return `- ${task.id} "${task.title}" [${task.status}, ${next}, ${task.checks} check(s) so far${task.maxChecks ? ` of ${task.maxChecks} at most` : ""}${task.deadline ? `, deadline ${formatLocal(task.deadline)}` : ""}]\n  Goal: ${clip(task.goal)}\n  Done when: ${clip(task.successCriteria)}`;
 }
 
 export async function taskDetails(task: AgentTask): Promise<string> {
