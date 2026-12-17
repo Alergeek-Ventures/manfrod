@@ -2,11 +2,13 @@ import { and, eq, inArray, isNull, lt, sql } from "drizzle-orm";
 import { isUuid } from "./accounts.ts";
 import { db, tables } from "./db/index.ts";
 
-const { agentTasks, jobs, proactivePendingBindings } = tables;
+const { agentTasks, jobs, proactivePendingBindings, sentDms } = tables;
 const TASK_KEY_PREFIX = "task:";
+const PENDING_ORIGIN_PREFIX = "pending:";
 const PENDING_HOURS = 48;
 
 export const taskThreadKey = (taskId: string) => `${TASK_KEY_PREFIX}${taskId}`;
+export const pendingOrigin = (runId: string) => `${PENDING_ORIGIN_PREFIX}${runId}`;
 
 export async function addPendingBinding(runId: string, target: { taskId: string } | { jobId: number }): Promise<void> {
   await db.insert(proactivePendingBindings).values({ runId, ...target });
@@ -33,6 +35,10 @@ export async function bindRunRecords(runId: string, key: string | null, channelI
       .where(inArray(jobs.id, jobIds));
   }
   if (pending.length > 0) await db.delete(proactivePendingBindings).where(eq(proactivePendingBindings.runId, runId));
+  await db
+    .update(sentDms)
+    .set({ originThreadTs: threadTs })
+    .where(and(eq(sentDms.originChannelId, channelId), eq(sentDms.originThreadTs, pendingOrigin(runId))));
 }
 
 export async function prunePendingBindings(): Promise<void> {

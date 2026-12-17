@@ -10,19 +10,28 @@ const mocks = vi.hoisted(() => ({
     instructions: "DM people whose limit resets soon, otherwise no-reply.",
     enabled: true,
   })),
+  systemUserId: vi.fn(async () => "sys-skill-runner"),
+  readOnlyAccess: vi.fn(async () => ({ readableLevels: ["internal", "external/all"], writeAccess: ["internal"] })),
+  sendToSlack: vi.fn(async () => ({})),
 }));
 
 vi.mock("../../lib/proactive.ts", () => ({ deliverProactive: mocks.deliverProactive, continueProactive: mocks.continueProactive }));
 vi.mock("../../lib/memory/reminders.ts", () => ({ getRecurringReminder: mocks.getRecurringReminder }));
+vi.mock("../../lib/memory/access.ts", () => ({ readOnlyAccess: mocks.readOnlyAccess }));
 vi.mock("../../lib/routines.ts", () => ({
-  get: (name: string) => ({ name, description: "Evening check", body: "Check the session", channel: null }),
+  get: (name: string) => ({
+    name,
+    description: "Evening check",
+    body: "Check the session",
+    channel: name === "leave-digest" ? "C_OFFICE" : null,
+  }),
 }));
-vi.mock("../../lib/accounts.ts", () => ({ getUser: vi.fn(), systemUserId: vi.fn() }));
+vi.mock("../../lib/accounts.ts", () => ({ getUser: vi.fn(), systemUserId: mocks.systemUserId }));
 vi.mock("../../lib/firmowid.ts", () => ({}));
 vi.mock("../../lib/kalafiornia.ts", () => ({}));
 vi.mock("../../lib/mcp/index.ts", () => ({}));
 vi.mock("../../lib/tasks/run.ts", () => ({ runTaskCheck: vi.fn() }));
-vi.mock("../../lib/inngest/runtime.ts", () => ({ agentRuntime: vi.fn() }));
+vi.mock("../../lib/inngest/runtime.ts", () => ({ agentRuntime: () => ({ sendToSlack: mocks.sendToSlack }) }));
 
 const { executeJob, runSkill, JobError } = await import("../../lib/jobs/execute.ts");
 
@@ -65,6 +74,22 @@ describe("jobs Manfrod runs on its own", () => {
       titleSource: "Sesja trwa od 9:00",
       attributes: { skillName: "firmowid-session-check" },
     });
+  });
+
+  it("gives channel routines the channel's memory access", async () => {
+    await runSkill("leave-digest", null);
+    expect(mocks.readOnlyAccess).toHaveBeenCalledWith("sys-skill-runner", "C_OFFICE");
+    expect(mocks.sendToSlack).toHaveBeenCalledWith(
+      { channelId: "C_OFFICE" },
+      "Check the session",
+      expect.objectContaining({
+        attributes: expect.objectContaining({
+          channelId: "C_OFFICE",
+          readableLevels: ["internal", "external/all"],
+          writeAccess: ["internal"],
+        }),
+      }),
+    );
   });
 
   it("fails the job when the person has no DM", async () => {

@@ -20,10 +20,19 @@ const mocks = vi.hoisted(() => ({
       request: { threadTs: "300.1" },
     }),
   ),
+  sendDm: vi.fn(async (_input: Record<string, unknown>) => ({ ok: true as const, ts: "400.1" })),
 }));
 
 vi.mock("../../lib/proactive.ts", () => ({ runThread: mocks.runThread, registerRunThread: mocks.registerRunThread }));
-vi.mock("../../lib/proactive-bindings.ts", () => ({ addPendingBinding: mocks.addPendingBinding, bindRunRecords: mocks.bindRunRecords }));
+vi.mock("../../lib/proactive-bindings.ts", () => ({
+  addPendingBinding: mocks.addPendingBinding,
+  bindRunRecords: mocks.bindRunRecords,
+  pendingOrigin: (runId: string) => `pending:${runId}`,
+}));
+vi.mock("../../lib/tasks/dms.ts", () => ({
+  dmRefusal: vi.fn(async () => null),
+  sendDm: mocks.sendDm,
+}));
 vi.mock("../../lib/proactive-limits.ts", () => ({
   claimProactivePost: mocks.claimProactivePost,
   releaseProactivePost: mocks.releaseProactivePost,
@@ -41,7 +50,10 @@ vi.mock("../../lib/self-modify-pulls.ts", () => ({
   openProposals: vi.fn(async () => []),
   capabilityGate: () => ({ ok: true, extend: null }),
 }));
-vi.mock("../../lib/accounts.ts", () => ({ getUser: vi.fn(async (id: string) => ({ id, slackId: "U1", name: "Franek" })) }));
+vi.mock("../../lib/accounts.ts", () => ({
+  getUser: vi.fn(async (id: string) => ({ id, slackId: "U1", name: "Franek", slackDmChannelId: "D1" })),
+  getUserBySlackId: vi.fn(async (slackId: string) => ({ id: "u2", slackId, name: "Konrad", slackDmChannelId: "D2" })),
+}));
 vi.mock("../../lib/secrets.ts", () => ({
   runWithSecrets: (_use: unknown, input: unknown, run: (resolved: unknown) => Promise<unknown>) => run(input),
 }));
@@ -50,6 +62,7 @@ type Tool = { execute: (input: unknown, ctx: unknown) => Promise<string> };
 const createTask = (await import("../../agent/tools/create-task.ts")).default as unknown as Tool;
 const requestCapability = (await import("../../agent/tools/request-capability.ts")).default as unknown as Tool;
 const followup = (await import("../../agent/tools/schedule-followup-check.ts")).default as unknown as Tool;
+const sendDmTool = (await import("../../agent/tools/send-dm.ts")).default as unknown as Tool;
 const { conversationThread } = await import("../../agent/lib/run-thread.ts");
 const { toolCtx } = await import("../../lib/agent/context.ts");
 
@@ -151,6 +164,13 @@ describe("thread-bound tools in a run Manfrod started", () => {
     await followup.execute({ instructions: "check again", at: future }, ctx({ kind: "slack", threadTs: "5.1" }));
     expect(mocks.enqueue.mock.calls[0][1]).toMatchObject({ dm_channel_id: "D1", dm_thread_ts: "5.1" });
     expect(mocks.addPendingBinding).not.toHaveBeenCalled();
+  });
+
+  it("send-dm tags a pending origin in a lazy proactive run and binds directly in an existing thread", async () => {
+    await sendDmTool.execute({ recipient: "U2", text: "ile %?" }, lazyRun());
+    expect(mocks.sendDm).toHaveBeenCalledWith(expect.objectContaining({ origin: { channelId: "D1", threadTs: "pending:s1:turn-1" } }));
+    await sendDmTool.execute({ recipient: "U2", text: "ile %?" }, ctx({ kind: "slack", threadTs: "5.1" }));
+    expect(mocks.sendDm).toHaveBeenLastCalledWith(expect.objectContaining({ origin: { channelId: "D1", threadTs: "5.1" } }));
   });
 
   it("request-capability posts its card as the thread's first message and records it as the run's thread", async () => {
