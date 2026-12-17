@@ -239,7 +239,12 @@ export function proposalModal(proposal: Proposal): SlackBody {
   return {
     type: "modal",
     callback_id: JOB_PROPOSAL_MODAL_CALLBACK_ID,
-    private_metadata: JSON.stringify({ proposalId: proposal.id, kind: proposal.kind }),
+    private_metadata: JSON.stringify({
+      proposalId: proposal.id,
+      kind: proposal.kind,
+      channelId: proposal.channelId,
+      threadTs: proposal.threadTs,
+    }),
     title: plain("Edytuj propozycję"),
     submit: plain("Zapisz"),
     close: plain("Wróć"),
@@ -307,7 +312,13 @@ const MODAL_FIELDS: ModalField[] = [
 const DEADLINE_FORMAT = "Podaj datę i godzinę jako RRRR-MM-DD GG:MM, np. 2026-02-04 15:00";
 
 export function readProposalSubmission(payload: SlackBody): { submission: ProposalSubmission } | { errors: DraftErrors } {
-  const { proposalId, kind } = JSON.parse(payload.view?.private_metadata || "{}") as { proposalId?: string; kind?: ProposalKind };
+  let meta: { proposalId?: string; kind?: ProposalKind };
+  try {
+    meta = JSON.parse(payload.view?.private_metadata || "{}") as { proposalId?: string; kind?: ProposalKind };
+  } catch {
+    return { errors: { [`${BLOCK_PREFIX}title`]: "Nie udało się odczytać formularza, otwórz go jeszcze raz" } };
+  }
+  const { proposalId, kind } = meta;
   if (!proposalId || (kind !== "recurring" && kind !== "task"))
     return { errors: { [`${BLOCK_PREFIX}title`]: "Nie udało się odczytać formularza, otwórz go jeszcze raz" } };
   const values = payload.view?.state?.values ?? {};

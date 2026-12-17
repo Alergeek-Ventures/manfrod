@@ -1,5 +1,6 @@
 import { createHmac } from "node:crypto";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { SELF_REVIEW_KIND } from "../../lib/self-review/rules.ts";
 import type { Proposal } from "../../lib/tasks/job-proposal-draft.ts";
 
 const state = vi.hoisted(() => ({
@@ -18,7 +19,7 @@ const mocks = vi.hoisted(() => ({
   resolveChannel: vi.fn(async (id: string) =>
     id === "missing"
       ? { ok: false as const, error: "channel_not_found" }
-      : { ok: true as const, id: id.startsWith("C") ? id : "C_RESOLVED" },
+      : { ok: true as const, id: /^[CGD]/.test(id) ? id : "C_RESOLVED" },
   ),
   fetchUserName: vi.fn(async (id: string) => (id === "U_EXT" ? "External Person" : null)),
   insertRecurringReminder: vi.fn(async (_tx: unknown, userId: string, attrs: Record<string, unknown>) => ({
@@ -44,19 +45,8 @@ const mocks = vi.hoisted(() => ({
 }));
 
 const dbMock = vi.hoisted(() => {
-  let pendingUpdateIds: string[] = [];
-
-  const selectChain = (mode: "byId" | "pendingThread") => ({
-    where: () => ({
-      limit: async () => {
-        if (mode === "byId") return [...state.proposals.values()].slice(0, 1);
-        return [...state.proposals.values()].filter((p) => p.status === "pending").slice(0, 1);
-      },
-      orderBy: () => ({
-        limit: async () => [...state.proposals.values()].filter((p) => p.status === "pending").slice(0, 1),
-      }),
-    }),
-  });
+  let blockedClaimIds: string[] = [];
+  let flipToCreatedOnBlockedClaim = false;
 
   const makeExecutor = () => ({
     select: () => ({
@@ -98,7 +88,8 @@ const dbMock = vi.hoisted(() => {
             if (patch.status === "created" || patch.status === "cancelled") {
               if (target.status !== "pending") return [];
             }
-            if (pendingUpdateIds.includes(String(target.id)) && patch.status === "created") {
+            if (blockedClaimIds.includes(String(target.id)) && patch.status === "created") {
+              if (flipToCreatedOnBlockedClaim) target.status = "created";
               return [];
             }
             Object.assign(target, patch);
@@ -108,10 +99,10 @@ const dbMock = vi.hoisted(() => {
       }),
     }),
     transaction: async <T>(fn: (tx: unknown) => Promise<T>): Promise<T> => fn(makeExecutor()),
-    _setBlockedIds: (ids: string[]) => {
-      pendingUpdateIds = ids;
+    _setBlockedIds: (ids: string[], flipToCreated = false) => {
+      blockedClaimIds = ids;
+      flipToCreatedOnBlockedClaim = flipToCreated;
     },
-    _selectChain: selectChain,
   });
 
   return makeExecutor();
@@ -168,7 +159,9 @@ const {
   canEditProposal,
   cancelJobProposal,
   confirmJobProposal,
+  cronProblem,
   handleProposalAction,
+  handleProposalSubmission,
   JOB_PROPOSAL_CANCEL_ACTION_ID,
   JOB_PROPOSAL_CONFIRM_ACTION_ID,
   JOB_PROPOSAL_EDIT_ACTION_ID,
@@ -236,14 +229,14 @@ const makeProposal = (overrides: Partial<Proposal> = {}): Proposal =>
     ...overrides,
   }) as Proposal;
 
-const toolCtx = (userId: string) => ({
+const toolCtx = (userId: string, kind = "slack") => ({
   toolName: "propose-job",
   session: {
     id: "s1",
     auth: {
       current: {
         principalId: userId,
-        attributes: { userId, kind: "slack", readableLevels: ["internal"], writeAccess: ["internal"], channelId: "C1", threadTs: "100.1" },
+        attributes: { userId, kind, readableLevels: ["internal"], writeAccess: ["internal"], channelId: "C1", threadTs: "100.1" },
       },
       initiator: null,
     },
@@ -266,6 +259,7 @@ function signedSlackRequest(payload: Record<string, unknown>) {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  dbMock._setBlockedIds([]);
   state.proposals = new Map();
   state.nextProposalSeq = 1;
   state.takenNames = new Set();
@@ -274,7 +268,10 @@ beforeEach(() => {
     ["natalia", { id: "natalia", slackId: "U_NATALIA", name: "Natalia", role: "member" }],
     ["admin", { id: "admin", slackId: "U_ADMIN", name: "Admin", role: "admin" }],
   ]);
-  state.channelMembers = new Map([["C_TEAM", ["U_FRANEK", "U_ADMIN"]]]);
+  state.channelMembers = new Map([
+    ["C_TEAM", ["U_FRANEK", "U_ADMIN"]],
+    ["D_DM1", ["U_FRANEK"]],
+  ]);
 });
 
 describe("proposal card & modal rendering and validation", () => {
@@ -301,9 +298,11 @@ describe("proposal card & modal rendering and validation", () => {
     expect(JSON.stringify(cancelled)).toContain("Anulowano");
   });
 
-  it("validates modal submissions and returns inline response_action errors through interactivity", async () => {
+  it("validates recurring modal submissions and returns inline response_action errors through interactivity", async () => {
     const modal = proposalModal(makeProposal());
     expect(modal.callback_id).toBe(JOB_PROPOSAL_MODAL_CALLBACK_ID);
+    expect(cronProblem("0 9 * * 1", "America/New_York")).toBeNull();
+    expect(cronProblem("0 8-20 * * *", "America/New_York")).toContain("uruchomień dziennie");
 
     const badPayload = {
       type: "view_submission",
@@ -333,10 +332,81 @@ describe("proposal card & modal rendering and validation", () => {
     expect(json.response_action).toBe("errors");
     expect(json.errors.job_proposal_cron).toBeDefined();
   });
+
+  it("validates task modal fields and handles malformed private_metadata without throwing", () => {
+    const badTask = readProposalSubmission({
+      view: {
+        private_metadata: JSON.stringify({ proposalId: PROPOSAL_ID, kind: "task" }),
+        state: {
+          values: {
+            job_proposal_check_every_minutes: { input: { value: "5" } },
+            job_proposal_max_checks: { input: { value: "999" } },
+            job_proposal_deadline: { input: { value: "not-a-date" } },
+          },
+        },
+      },
+    });
+    expect("errors" in badTask).toBe(true);
+    if ("errors" in badTask) {
+      expect(badTask.errors.job_proposal_check_every_minutes).toBeDefined();
+      expect(badTask.errors.job_proposal_max_checks).toBeDefined();
+      expect(badTask.errors.job_proposal_deadline).toBeDefined();
+    }
+
+    const pastDeadline = readProposalSubmission({
+      view: {
+        private_metadata: JSON.stringify({ proposalId: PROPOSAL_ID, kind: "task" }),
+        state: {
+          values: {
+            job_proposal_deadline: { input: { value: "2020-01-01 10:00" } },
+          },
+        },
+      },
+    });
+    expect("errors" in pastDeadline).toBe(true);
+    if ("errors" in pastDeadline) {
+      expect(pastDeadline.errors.job_proposal_deadline).toContain("przyszłości");
+    }
+
+    const malformed = readProposalSubmission({ view: { private_metadata: "{not-json" } });
+    expect("errors" in malformed).toBe(true);
+    if ("errors" in malformed) expect(malformed.errors.job_proposal_title).toBeDefined();
+  });
+
+  it("handles modal submission happy path and notifies user via ephemeral on async failure", async () => {
+    const proposal = makeProposal();
+    state.proposals.set(proposal.id, proposal as unknown as Record<string, unknown>);
+
+    await handleProposalSubmission(
+      { user: { id: "U_FRANEK" }, view: { private_metadata: JSON.stringify({ proposalId: proposal.id, kind: "recurring" }) } },
+      { proposalId: proposal.id, changes: { title: "Updated Title" } },
+    );
+    expect(mocks.slackPost).toHaveBeenCalledWith("chat.update", expect.objectContaining({ channel: "C1", ts: "200.1" }));
+    expect((state.proposals.get(proposal.id)?.draft as Record<string, unknown>).title).toBe("Updated Title");
+
+    mocks.slackPost.mockClear();
+    state.takenNames.add("taken_slug");
+    await handleProposalSubmission(
+      {
+        user: { id: "U_FRANEK" },
+        view: { private_metadata: JSON.stringify({ proposalId: proposal.id, kind: "recurring", channelId: "C1", threadTs: "100.1" }) },
+      },
+      { proposalId: proposal.id, changes: { name: "taken_slug" } },
+    );
+    expect(mocks.slackPost).toHaveBeenCalledWith(
+      "chat.postEphemeral",
+      expect.objectContaining({
+        channel: "C1",
+        thread_ts: "100.1",
+        user: "U_FRANEK",
+        text: expect.stringContaining("taken_slug"),
+      }),
+    );
+  });
 });
 
 describe("proposal permissions, confirmation idempotency, and lifecycle", () => {
-  it("allows owner and admin, refuses others with ephemeral message", async () => {
+  it("allows owner and admin, refuses others on confirm, edit, and cancel with ephemeral message", async () => {
     const proposal = makeProposal();
     state.proposals.set(proposal.id, proposal as unknown as Record<string, unknown>);
 
@@ -344,25 +414,18 @@ describe("proposal permissions, confirmation idempotency, and lifecycle", () => 
     expect(canEditProposal(proposal, state.users.get("admin"))).toBe(true);
     expect(canEditProposal(proposal, state.users.get("natalia"))).toBe(false);
 
-    await handleProposalAction({
-      user: { id: "U_NATALIA" },
-      channel: { id: "C1" },
-      message: { ts: "200.1", thread_ts: "100.1" },
-      trigger_id: "trig-1",
-      actions: [{ action_id: JOB_PROPOSAL_CONFIRM_ACTION_ID, value: proposal.id }],
-    });
-    expect(mocks.slackPost).toHaveBeenCalledWith("chat.postEphemeral", expect.objectContaining({ channel: "C1", user: "U_NATALIA" }));
+    for (const actionId of [JOB_PROPOSAL_CONFIRM_ACTION_ID, JOB_PROPOSAL_EDIT_ACTION_ID, JOB_PROPOSAL_CANCEL_ACTION_ID]) {
+      mocks.slackPost.mockClear();
+      await handleProposalAction({
+        user: { id: "U_NATALIA" },
+        channel: { id: "C1" },
+        message: { ts: "200.1", thread_ts: "100.1" },
+        trigger_id: "trig-1",
+        actions: [{ action_id: actionId, value: proposal.id }],
+      });
+      expect(mocks.slackPost).toHaveBeenCalledWith("chat.postEphemeral", expect.objectContaining({ channel: "C1", user: "U_NATALIA" }));
+    }
     expect(mocks.insertRecurringReminder).not.toHaveBeenCalled();
-
-    mocks.slackPost.mockClear();
-    await handleProposalAction({
-      user: { id: "U_NATALIA" },
-      channel: { id: "C1" },
-      message: { ts: "200.1", thread_ts: "100.1" },
-      trigger_id: "trig-2",
-      actions: [{ action_id: JOB_PROPOSAL_EDIT_ACTION_ID, value: proposal.id }],
-    });
-    expect(mocks.slackPost).toHaveBeenCalledWith("chat.postEphemeral", expect.objectContaining({ user: "U_NATALIA" }));
     expect(mocks.slackPost).not.toHaveBeenCalledWith("views.open", expect.anything());
   });
 
@@ -388,6 +451,26 @@ describe("proposal permissions, confirmation idempotency, and lifecycle", () => 
     expect(mocks.insertRecurringReminder).toHaveBeenCalledOnce();
   });
 
+  it("handles transactional race conflicts cleanly (stale edit vs concurrent confirm)", async () => {
+    const proposal = makeProposal();
+    state.proposals.set(proposal.id, proposal as unknown as Record<string, unknown>);
+
+    dbMock._setBlockedIds([proposal.id], false);
+    const stale = await confirmJobProposal(proposal.id, "franek");
+    expect(stale.ok).toBe(false);
+    if (!stale.ok) {
+      expect(stale.reason).toBe("stale");
+      expect(stale.error).toContain("zmieniona");
+    }
+    expect(mocks.insertRecurringReminder).not.toHaveBeenCalled();
+
+    dbMock._setBlockedIds([proposal.id], true);
+    const raced = await confirmJobProposal(proposal.id, "franek");
+    expect(raced.ok).toBe(false);
+    if (!raced.ok) expect(raced.reason).toBe("already_decided");
+    expect(mocks.insertRecurringReminder).not.toHaveBeenCalled();
+  });
+
   it("confirms task proposal with maxChecks and schedules first check", async () => {
     const proposal = makeProposal({ kind: "task", draft: taskDraft() });
     state.proposals.set(proposal.id, proposal as unknown as Record<string, unknown>);
@@ -408,16 +491,72 @@ describe("proposal permissions, confirmation idempotency, and lifecycle", () => 
   });
 });
 
-describe("propose-job, update-job-proposal tools, and prompt injection", () => {
-  it("posts card, updates existing pending card in place, and refuses channel the owner is not in", async () => {
-    const denied = await proposeJob({
+describe("propose-job, update-job-proposal tools, access refusals, and prompt injection", () => {
+  it("refuses DM notify_channel, non-member channels, and target_channel without target_thread_ts", async () => {
+    const dmNotify = await proposeJob({
+      ownerUserId: "franek",
+      channelId: "C1",
+      threadTs: "100.1",
+      kind: "recurring",
+      draft: { ...recurringDraft(), notify_channel: "D_DM1" },
+    });
+    expect(dmNotify.ok).toBe(false);
+    if (!dmNotify.ok) expect(dmNotify.errors?.notify_channel).toContain("DM");
+
+    const notMember = await proposeJob({
       ownerUserId: "natalia",
       channelId: "C1",
       threadTs: "100.1",
       kind: "recurring",
       draft: { ...recurringDraft(), notify_channel: "C_TEAM" },
     });
-    expect(denied.ok).toBe(false);
+    expect(notMember.ok).toBe(false);
+
+    const missingThread = await proposeJob({
+      ownerUserId: "franek",
+      channelId: "C1",
+      threadTs: "100.1",
+      kind: "task",
+      draft: { ...taskDraft(), target_channel: "C_TEAM", target_thread_ts: null },
+    });
+    expect(missingThread.ok).toBe(false);
+    if (!missingThread.ok) expect(missingThread.errors?.target_thread_ts).toBeDefined();
+
+    const targetNotMember = await proposeJob({
+      ownerUserId: "natalia",
+      channelId: "C1",
+      threadTs: "100.1",
+      kind: "task",
+      draft: { ...taskDraft(), target_channel: "C_TEAM", target_thread_ts: "100.2" },
+    });
+    expect(targetNotMember.ok).toBe(false);
+    if (!targetNotMember.ok) expect(targetNotMember.errors?.target_channel).toBeDefined();
+  });
+
+  it("does not overwrite another user's pending proposal when an admin calls propose-job", async () => {
+    const existing = makeProposal({ ownerUserId: "franek" });
+    state.proposals.set(existing.id, existing as unknown as Record<string, unknown>);
+
+    const adminProposal = await proposeJob({
+      ownerUserId: "admin",
+      channelId: "C1",
+      threadTs: "100.1",
+      kind: "recurring",
+      draft: { ...recurringDraft(), name: "admin_own_job", title: "Admin's own job" },
+    });
+    expect(adminProposal.ok).toBe(true);
+    if (adminProposal.ok) {
+      expect(adminProposal.replaced).toBe(false);
+      expect(adminProposal.proposal.ownerUserId).toBe("admin");
+    }
+    expect(mocks.slackPost).toHaveBeenCalledWith("chat.postMessage", expect.objectContaining({ channel: "C1" }));
+  });
+
+  it("posts card, updates existing pending card in place, refuses self-review, and injects prompt", async () => {
+    expect(await proposeTool.execute({ kind: "recurring", ...recurringDraft() }, toolCtx("franek", SELF_REVIEW_KIND))).toContain(
+      "Self-review",
+    );
+    expect(await updateProposalTool.execute({ action: "cancel" }, toolCtx("franek", SELF_REVIEW_KIND))).toContain("Self-review");
 
     const posted = await proposeTool.execute({ kind: "recurring", ...recurringDraft() }, toolCtx("franek"));
     expect(posted).toContain("Posted the proposal card");

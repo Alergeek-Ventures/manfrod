@@ -34,7 +34,7 @@ CREATE TABLE IF NOT EXISTS job_proposals (
     message_ts text,
     draft jsonb NOT NULL,
     created_entity_id uuid,
-    decided_by_user_id uuid REFERENCES users(id),
+    decided_by_user_id uuid REFERENCES users(id) ON DELETE SET NULL,
     decided_at timestamp(0) without time zone,
     inserted_at timestamp(0) without time zone NOT NULL DEFAULT timezone('UTC'::text, now()),
     updated_at timestamp(0) without time zone NOT NULL DEFAULT timezone('UTC'::text, now())

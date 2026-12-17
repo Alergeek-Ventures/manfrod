@@ -132,9 +132,13 @@ async function refreshCard(proposal: Proposal, firstRunAt?: Date | null): Promis
 async function checkChannelMembership(
   ownerSlackId: string,
   channel: string,
+  opts: { allowDm?: boolean } = {},
 ): Promise<{ ok: true; id: string } | { ok: false; error: string }> {
   const resolved = await resolveChannel(channel);
   if (!resolved.ok) return { ok: false, error: `Nie znaleziono kanału: ${channel}` };
+  if (!opts.allowDm && resolved.id.startsWith("D")) {
+    return { ok: false, error: "Podaj kanał, nie wiadomość prywatną (DM)." };
+  }
   if (!(await isChannelMember(resolved.id, ownerSlackId))) {
     return { ok: false, error: `Właściciel propozycji nie należy do kanału ${channel}.` };
   }
@@ -147,7 +151,7 @@ async function validateDraftAccess(
   draft: RecurringDraft | TaskDraft,
 ): Promise<{ ok: true; targetChannelId: string | null } | { ok: false; errors: DraftErrors }> {
   if (draft.notify_channel) {
-    const notify = await checkChannelMembership(owner.slackId, draft.notify_channel);
+    const notify = await checkChannelMembership(owner.slackId, draft.notify_channel, { allowDm: false });
     if (!notify.ok) return { ok: false, errors: { notify_channel: notify.error } };
   }
   if (kind === "task") {
@@ -156,7 +160,7 @@ async function validateDraftAccess(
       if (!taskDraft.target_thread_ts) {
         return { ok: false, errors: { target_thread_ts: "Podaj thread_ts wątku w docelowym kanale." } };
       }
-      const target = await checkChannelMembership(owner.slackId, taskDraft.target_channel);
+      const target = await checkChannelMembership(owner.slackId, taskDraft.target_channel, { allowDm: true });
       if (!target.ok) return { ok: false, errors: { target_channel: target.error } };
       return { ok: true, targetChannelId: target.id };
     }
@@ -185,7 +189,7 @@ export async function proposeJob(input: {
   }
 
   const existing = await pendingProposalInThread(input.channelId, input.threadTs);
-  if (existing && canEditProposal(existing, owner)) {
+  if (existing && existing.ownerUserId === input.ownerUserId) {
     const [updated] = await db
       .update(jobProposals)
       .set({ kind: parsed.kind, draft: parsed.draft, updatedAt: new Date() })
@@ -277,7 +281,7 @@ export async function updateJobProposal(proposalId: string, actorUserId: string,
 
 export type ConfirmProposalResult =
   | { ok: true; proposal: Proposal; entityId: string; firstRunAt: Date | null }
-  | { ok: false; reason: "not_found" | "forbidden" | "already_decided" | "invalid"; error: string };
+  | { ok: false; reason: "not_found" | "forbidden" | "already_decided" | "stale" | "invalid"; error: string };
 
 function formatValidationErrors(errors: DraftErrors): string {
   return Object.entries(errors)
@@ -326,7 +330,7 @@ export async function confirmJobProposal(proposalId: string, actorUserId: string
       const [claimed] = await tx
         .update(jobProposals)
         .set({ status: "created", decidedByUserId: actor!.id, decidedAt: now, updatedAt: now })
-        .where(and(eq(jobProposals.id, proposalId), eq(jobProposals.status, "pending")))
+        .where(and(eq(jobProposals.id, proposalId), eq(jobProposals.status, "pending"), eq(jobProposals.updatedAt, proposal.updatedAt)))
         .returning();
       if (!claimed) return null;
 
@@ -377,6 +381,14 @@ export async function confirmJobProposal(proposalId: string, actorUserId: string
   }
 
   if (!committed) {
+    const latest = await getProposal(proposalId);
+    if (latest && latest.status === "pending") {
+      return {
+        ok: false,
+        reason: "stale",
+        error: "Propozycja została przed chwilą zmieniona — sprawdź zaktualizowaną kartę i zatwierdź ponownie.",
+      };
+    }
     return { ok: false, reason: "already_decided", error: "Ta propozycja została już rozpatrzona." };
   }
 
@@ -471,9 +483,25 @@ export async function handleProposalSubmission(payload: SlackBody, submission: P
   if (!actor) return;
   const result = await updateJobProposal(submission.proposalId, actor.id, submission.changes);
   if (!result.ok) {
-    log.warn(
-      `Tasks.JobProposals: modal submission failed for ${submission.proposalId}: ${result.error ?? formatValidationErrors(result.errors ?? {})}`,
-    );
+    const message = result.error ?? formatValidationErrors(result.errors ?? {});
+    log.warn(`Tasks.JobProposals: modal submission failed for ${submission.proposalId}: ${message}`);
+    let fallback: { channelId?: string; threadTs?: string | null } = {};
+    try {
+      fallback = JSON.parse(payload.view?.private_metadata || "{}") as { channelId?: string; threadTs?: string | null };
+    } catch {
+      fallback = {};
+    }
+    const proposal = await getProposal(submission.proposalId);
+    const channel = proposal?.channelId ?? fallback.channelId;
+    const threadTs = proposal?.threadTs ?? fallback.threadTs ?? undefined;
+    if (channel) {
+      await post("chat.postEphemeral", {
+        channel,
+        user: actor.slackId,
+        text: `:warning: Nie udało się zapisać zmian: ${message}`,
+        ...(threadTs ? { thread_ts: threadTs } : {}),
+      });
+    }
   }
 }
 

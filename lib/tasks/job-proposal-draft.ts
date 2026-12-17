@@ -27,18 +27,18 @@ const wholeNumber = (min: number, max: number, message: string) => z.number(mess
 const INSTANT = "Podaj datę ISO8601, np. 2026-02-04T14:00:00Z";
 const instant = z.iso.datetime({ offset: true, error: INSTANT });
 
-export function cronProblem(cron: string): string | null {
+export function cronProblem(cron: string, timezone = TIMEZONE): string | null {
   if (cron.trim().split(/\s+/).length !== 5)
     return "Cron ma 5 pól: minuta, godzina, dzień miesiąca, miesiąc, dzień tygodnia, np. 0 9 * * 1";
   let schedule: Cron;
   try {
-    schedule = new Cron(cron, { paused: true, timezone: TIMEZONE });
+    schedule = new Cron(cron, { paused: true, timezone });
   } catch {
     return "Niepoprawne wyrażenie cron, przykład poprawnego: 0 9 * * 1 (poniedziałki o 9:00)";
   }
   if (!schedule.nextRun()) return "Ten cron nigdy się nie uruchomi";
-  if (frequencyError(cron))
-    return `Wychodzi do ${maxRunsPerDay(cron)} uruchomień dziennie, a może być najwyżej ${MAX_RUNS_PER_DAY}; przy różnych godzinach dla różnych osób ustaw jedno uruchomienie dziennie`;
+  if (frequencyError(cron, timezone))
+    return `Wychodzi do ${maxRunsPerDay(cron, timezone)} uruchomień dziennie, a może być najwyżej ${MAX_RUNS_PER_DAY}; przy różnych godzinach dla różnych osób ustaw jedno uruchomienie dziennie`;
   if (validateCron(cron)) return "Uruchomienia muszą być co najmniej godzinę od siebie";
   return null;
 }
@@ -59,20 +59,14 @@ const common = {
   notify_channel: requiredText(DRAFT_LIMITS.channel).nullable(),
 };
 
-const recurringDraft = z.object({
+const recurringBase = z.object({
   ...common,
   name: z
     .string(BLANK)
     .trim()
     .regex(/^[a-z0-9][a-z0-9_-]*$/, "Tylko małe litery bez polskich znaków, cyfry, _ i -")
     .max(DRAFT_LIMITS.name, `Najwyżej ${DRAFT_LIMITS.name} znaków`),
-  cron: z
-    .string(BLANK)
-    .trim()
-    .superRefine((value, ctx) => {
-      const message = cronProblem(value);
-      if (message) ctx.addIssue({ code: "custom", message });
-    }),
+  cron: z.string(BLANK).trim().min(1, BLANK),
   timezone: z.string(BLANK).trim().refine(isValidTimezone, "Nieznana strefa czasowa, przykład: Europe/Warsaw"),
   initial_records: z
     .array(recordSeed)
@@ -81,6 +75,12 @@ const recurringDraft = z.object({
       (records) => new Set(records.map((record) => record.record_key)).size === records.length,
       "Klucze rekordów nie mogą się powtarzać",
     ),
+});
+
+const recurringDraft = recurringBase.superRefine((data, ctx) => {
+  const tz = isValidTimezone(data.timezone) ? data.timezone : TIMEZONE;
+  const message = cronProblem(data.cron, tz);
+  if (message) ctx.addIssue({ code: "custom", path: ["cron"], message });
 });
 
 const INTERVAL = `Podaj liczbę minut od ${MIN_CHECK_MINUTES} do ${MAX_CHECK_MINUTES}`;
@@ -111,6 +111,7 @@ export type TypedDraft =
   Pick<Extract<Proposal, { kind: "recurring" }>, "kind" | "draft"> | Pick<Extract<Proposal, { kind: "task" }>, "kind" | "draft">;
 
 const SCHEMAS = { recurring: recurringDraft, task: taskDraft } as const;
+const BASE_SCHEMAS = { recurring: recurringBase, task: taskDraft } as const;
 
 const DEFAULTS: Record<ProposalKind, Record<string, unknown>> = {
   recurring: { target_people: [], notify_channel: null, timezone: TIMEZONE, initial_records: [] },
@@ -141,12 +142,21 @@ export function parseDraft(kind: ProposalKind, input: object): ({ ok: true } & T
 }
 
 export function changeErrors(kind: ProposalKind, changes: object): DraftErrors {
-  const parsed = SCHEMAS[kind].partial().safeParse(changes);
-  return parsed.success ? {} : fieldErrors(parsed.error);
+  const parsed = BASE_SCHEMAS[kind].partial().safeParse(changes);
+  const errors = parsed.success ? {} : fieldErrors(parsed.error);
+  if (kind === "recurring" && !errors.cron) {
+    const { cron, timezone } = changes as Partial<RecurringDraft>;
+    if (typeof cron === "string") {
+      const tz = typeof timezone === "string" && isValidTimezone(timezone) ? timezone : TIMEZONE;
+      const message = cronProblem(cron, tz);
+      if (message) errors.cron = message;
+    }
+  }
+  return errors;
 }
 
 export const foreignFields = (kind: ProposalKind, changes: object) =>
-  Object.keys(given(changes)).filter((field) => !(field in SCHEMAS[kind].shape));
+  Object.keys(given(changes)).filter((field) => !(field in BASE_SCHEMAS[kind].shape));
 
 const agreement = (draft: RecurringDraft | TaskDraft, results: string) =>
   [
