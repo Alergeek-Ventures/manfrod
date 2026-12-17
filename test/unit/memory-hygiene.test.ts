@@ -1,5 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Node } from "../../lib/db/schema.ts";
+import { classifierRules, MEMORY_ACTIONS } from "../../lib/memory/action-decider.ts";
+import { applyPendingFlag } from "../../lib/memory/classifier.ts";
 import { hasPastIsoDate } from "../../lib/memory/nodes.ts";
 import { buildContext, fitContext } from "../../lib/memory/search.ts";
 import { READ_ONLY_TOOLS } from "../../lib/rehearsal/guard.ts";
@@ -110,6 +112,21 @@ describe("hasPastIsoDate", () => {
     expect(hasPastIsoDate("Scheduled on 2026-12-17", "2026-12-17")).toBe(false);
     expect(hasPastIsoDate("Scheduled on 2026-12-20", "2026-12-17")).toBe(false);
     expect(hasPastIsoDate("No dates here", "2026-12-17")).toBe(false);
+  });
+});
+
+describe("classifier actions", () => {
+  it("offers Jev only actions the classifier prompt describes", () => {
+    const { criteria } = classifierRules();
+    expect(MEMORY_ACTIONS.filter((action) => criteria[action] === "")).toEqual([]);
+    expect(MEMORY_ACTIONS).not.toContain("create_meeting");
+  });
+
+  it("takes write_access only from the agent's flag, never from the model", () => {
+    const result = { action: "create_memory", note: "x", write_access: ["external/all"] };
+    expect(applyPendingFlag(null, result)[1]).not.toHaveProperty("write_access");
+    expect(applyPendingFlag({ action: "create_memory" }, result)[1]).not.toHaveProperty("write_access");
+    expect(applyPendingFlag({ action: "create_memory", write_access: ["internal"] }, result)[1].write_access).toEqual(["internal"]);
   });
 });
 

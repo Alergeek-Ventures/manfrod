@@ -524,9 +524,11 @@ async function askHuman(result: Result, message: BufferedMessage, batch: Batch, 
   }
 }
 
-function applyPendingFlag(flag: Flag | null, result: Result): [string, Result] {
-  if (!flag) return [result.action ?? "ignore", result];
-  const merged: Result = { ...result, flagged: true };
+export function applyPendingFlag(flag: Flag | null, result: Result): [string, Result] {
+  const sanitized: Result = { ...result };
+  delete sanitized.write_access;
+  if (!flag) return [sanitized.action ?? "ignore", sanitized];
+  const merged: Result = { ...sanitized, flagged: true };
   if (flag.content != null) merged.note = flag.content;
   if (flag.start_date != null) merged.start_date = flag.start_date;
   if (flag.end_date != null) merged.end_date = flag.end_date;

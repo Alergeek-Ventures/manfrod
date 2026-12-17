@@ -26,6 +26,8 @@ const classifierMock = vi.hoisted(() => ({
   postAbsenceEscalation: vi.fn(async () => true),
 }));
 
+const pendingMock = vi.hoisted(() => ({ flagMessage: vi.fn(async () => {}) }));
+
 const inngestMock = vi.hoisted(() => ({
   EVENTS: { absenceAsked: "manfrod/absence.asked", absenceRecorded: "manfrod/absence.recorded" },
   sendEvent: vi.fn(async () => true),
@@ -35,6 +37,7 @@ vi.mock("../../lib/absences.ts", () => absencesMock);
 vi.mock("../../lib/holidays.ts", () => holidaysMock);
 vi.mock("../../lib/people.ts", () => peopleMock);
 vi.mock("../../lib/memory/classifier.ts", () => classifierMock);
+vi.mock("../../lib/memory/pending.ts", () => pendingMock);
 vi.mock("../../lib/inngest/client.ts", () => inngestMock);
 vi.mock("../../agent/lib/vacation.ts", () => ({
   absenceNote: async (_userId: string, start: string, end: string, working: boolean, details?: string) =>
@@ -177,8 +180,22 @@ describe("report-vacation", () => {
     });
     expect(classifierMock.postAbsenceEscalation).toHaveBeenCalledWith(expect.objectContaining({ absenceId: "abs-1", channelId: "D1" }));
     expect(inngestMock.sendEvent).toHaveBeenCalledWith("manfrod/absence.asked", expect.objectContaining({ userId: "u1" }));
+    expect(pendingMock.flagMessage).toHaveBeenCalledExactlyOnceWith("D1", "1700000000.000100", "ignore");
     expect(out).toContain("Zwolniłem rezerwacje biurek: A1");
     expect(out).toContain("Zapytałem w wątku o udostępnienie klientom");
+  });
+
+  it("settles the message for the classifier after a correction", async () => {
+    await reportVacationTool.execute({ start_date: "2026-12-23", end_date: "2026-12-24", correction: true }, ctx());
+    expect(pendingMock.flagMessage).toHaveBeenCalledExactlyOnceWith("D1", "1700000000.000100", "ignore");
+  });
+
+  it("leaves the message to the classifier when the write fails or there is no message", async () => {
+    absencesMock.upsertAbsence.mockRejectedValueOnce(new Error("db down"));
+    const range = { start_date: "2026-12-23", end_date: "2026-12-24" };
+    expect(await reportVacationTool.execute(range, ctx())).toContain("Błąd zapisu");
+    expect(await reportVacationTool.execute(range, ctx({ messageTs: null }))).toContain("Zapisałem");
+    expect(pendingMock.flagMessage).not.toHaveBeenCalled();
   });
 
   it("hides unreadable details when reporting an overlap in a client channel", async () => {
@@ -193,6 +210,7 @@ describe("report-vacation", () => {
     expect(out).toContain("Nothing saved yet");
     expect(out).not.toContain("tajny wyjazd");
     expect(absencesMock.upsertAbsence).not.toHaveBeenCalled();
+    expect(pendingMock.flagMessage).not.toHaveBeenCalled();
   });
 
   it("refuses invalid dates", async () => {
@@ -210,8 +228,14 @@ describe("cancel-vacation", () => {
 
     const out = await cancelVacationTool.execute({ start_date: "2026-12-23", end_date: "2026-12-24" }, ctx());
     expect(absencesMock.deleteAbsences).toHaveBeenCalledWith("u1", "2026-12-23", "2026-12-24");
+    expect(pendingMock.flagMessage).toHaveBeenCalledExactlyOnceWith("D1", "1700000000.000100", "ignore");
     expect(out).toContain("Usunięto nieobecność: 2026-12-23..2026-12-24 (urlop/wolne — urlop)");
     expect(out).toContain("Updated the posted desk plan for 2026-12-23");
+  });
+
+  it("does not settle the message when nothing was deleted", async () => {
+    expect(await cancelVacationTool.execute({ start_date: "2026-12-23" }, ctx())).toContain("nic nie usunięto");
+    expect(pendingMock.flagMessage).not.toHaveBeenCalled();
   });
 
   it("refuses invalid dates", async () => {

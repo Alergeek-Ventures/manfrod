@@ -4,6 +4,7 @@ import { flaggable } from "../../lib/agent/context.ts";
 import { EVENTS, sendEvent, type AbsenceRecordedData } from "../../lib/inngest/client.ts";
 import { isPrivate } from "../../lib/memory/access.ts";
 import { postAbsenceEscalation } from "../../lib/memory/classifier.ts";
+import { flagMessage } from "../../lib/memory/pending.ts";
 import { compareDates, isValidIsoDate, withWeekday } from "../../lib/time.ts";
 import { defineManfrodTool } from "../lib/define-tool.ts";
 import { absenceNote } from "../lib/vacation.ts";
@@ -77,6 +78,9 @@ export default defineManfrodTool({
 
       let asked = false;
       const message = flaggable(ctx.msgCtx);
+      if (message) {
+        await flagMessage(message.channel, message.ts, "ignore");
+      }
       if (outcome === "created" && message && !absence.access.includes("external/all")) {
         asked = await postAbsenceEscalation({
           channelId: message.channel,

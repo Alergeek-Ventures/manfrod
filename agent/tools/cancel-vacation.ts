@@ -1,5 +1,7 @@
 import { z } from "zod";
 import { absenceKindLabel, deleteAbsences, formatAbsenceRange } from "../../lib/absences.ts";
+import { flaggable } from "../../lib/agent/context.ts";
+import { flagMessage } from "../../lib/memory/pending.ts";
 import { compareDates, isValidIsoDate } from "../../lib/time.ts";
 import { defineManfrodTool } from "../lib/define-tool.ts";
 
@@ -18,6 +20,10 @@ export default defineManfrodTool({
     }
     const { deleted, refreshedPlans } = await deleteAbsences(ctx.userId, start_date, endDate);
     if (deleted.length === 0) return `Brak zapisanej nieobecności w ${start_date}..${endDate}, nic nie usunięto.`;
+    const message = flaggable(ctx.msgCtx);
+    if (message) {
+      await flagMessage(message.channel, message.ts, "ignore");
+    }
     const summary = deleted
       .map(
         (row) =>
