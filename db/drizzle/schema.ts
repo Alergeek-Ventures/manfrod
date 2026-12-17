@@ -859,6 +859,7 @@ export const agentTasks = pgTable("agent_tasks", {
 	insertedAt: timestamp("inserted_at", { mode: 'date' }).default(sql`timezone('UTC'::text, now())`).notNull(),
 	updatedAt: timestamp("updated_at", { mode: 'date' }).default(sql`timezone('UTC'::text, now())`).notNull(),
 	closedAt: timestamp("closed_at", { mode: 'date' }),
+	maxChecks: integer("max_checks"),
 }, (table) => [
 	index("agent_tasks_status_index").using("btree", table.status.asc().nullsLast().op("text_ops")),
 	index("agent_tasks_thread_index").using("btree", table.channelId.asc().nullsLast().op("text_ops"), table.threadTs.asc().nullsLast().op("text_ops")),
@@ -1039,4 +1040,51 @@ export const welcomeMessages = pgTable("welcome_messages", {
 	updatedAt: timestamp("updated_at", { mode: 'date' }).default(sql`timezone('UTC'::text, now())`).notNull(),
 }, (table) => [
 	check("welcome_messages_status", sql`status = ANY (ARRAY['scheduled'::text, 'sent'::text, 'skipped'::text])`),
+]);
+
+export const recurringJobRecords = pgTable("recurring_job_records", {
+	id: uuid().defaultRandom().primaryKey().notNull(),
+	reminderId: uuid("reminder_id").notNull(),
+	recordKey: text("record_key").notNull(),
+	label: text().default('').notNull(),
+	status: text().default('active').notNull(),
+	data: jsonb().default({}).notNull(),
+	updatedAt: timestamp("updated_at", { mode: 'date' }).default(sql`timezone('UTC'::text, now())`).notNull(),
+	insertedAt: timestamp("inserted_at", { mode: 'date' }).default(sql`timezone('UTC'::text, now())`).notNull(),
+}, (table) => [
+	index("recurring_job_records_reminder_idx").using("btree", table.reminderId.asc().nullsLast().op("uuid_ops")),
+	unique("recurring_job_records_reminder_id_record_key_key").on(table.reminderId, table.recordKey),
+]);
+
+export const recurringJobEvents = pgTable("recurring_job_events", {
+	id: bigserial({ mode: "number" }).primaryKey().notNull(),
+	reminderId: uuid("reminder_id").notNull(),
+	recordKey: text("record_key"),
+	kind: text().notNull(),
+	summary: text().notNull(),
+	data: jsonb().default({}).notNull(),
+	insertedAt: timestamp("inserted_at", { mode: 'date' }).default(sql`timezone('UTC'::text, now())`).notNull(),
+}, (table) => [
+	index("recurring_job_events_lookup_idx").using("btree", table.reminderId.asc().nullsLast().op("uuid_ops"), table.recordKey.asc().nullsLast().op("text_ops"), table.insertedAt.desc().nullsFirst().op("timestamp_ops")),
+]);
+
+export const jobProposals = pgTable("job_proposals", {
+	id: uuid().defaultRandom().primaryKey().notNull(),
+	kind: text().notNull(),
+	status: text().default('pending').notNull(),
+	ownerUserId: uuid("owner_user_id").notNull(),
+	channelId: text("channel_id").notNull(),
+	threadTs: text("thread_ts"),
+	messageTs: text("message_ts"),
+	draft: jsonb().notNull(),
+	createdEntityId: uuid("created_entity_id"),
+	decidedByUserId: uuid("decided_by_user_id"),
+	decidedAt: timestamp("decided_at", { mode: 'date' }),
+	insertedAt: timestamp("inserted_at", { mode: 'date' }).default(sql`timezone('UTC'::text, now())`).notNull(),
+	updatedAt: timestamp("updated_at", { mode: 'date' }).default(sql`timezone('UTC'::text, now())`).notNull(),
+}, (table) => [
+	index("job_proposals_owner_idx").using("btree", table.ownerUserId.asc().nullsLast().op("uuid_ops"), table.status.asc().nullsLast().op("text_ops")),
+	index("job_proposals_thread_idx").using("btree", table.channelId.asc().nullsLast().op("text_ops"), table.threadTs.asc().nullsLast().op("text_ops"), table.status.asc().nullsLast().op("text_ops")),
+	check("job_proposals_kind_check", sql`kind = ANY (ARRAY['recurring'::text, 'task'::text])`),
+	check("job_proposals_status_check", sql`status = ANY (ARRAY['pending'::text, 'created'::text, 'cancelled'::text])`),
 ]);
