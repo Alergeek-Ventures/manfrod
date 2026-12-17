@@ -1,4 +1,5 @@
 import {
+  absences,
   account,
   agentSecrets,
   agentSettings,
@@ -18,6 +19,7 @@ import {
   githubInstallations,
   githubRepositories,
   googleIdentities,
+  holidayPlans,
   jobs,
   kalafiorniaConnections,
   linearInstallations,
@@ -63,6 +65,8 @@ export type Link = typeof links.$inferSelect;
 export type Message = typeof messages.$inferSelect;
 export type Conversation = typeof conversations.$inferSelect;
 export type Fact = typeof facts.$inferSelect;
+export type Absence = typeof absences.$inferSelect;
+export type HolidayPlan = typeof holidayPlans.$inferSelect;
 export type Project = typeof projects.$inferSelect;
 export type ChannelMapping = typeof channelMappings.$inferSelect;
 export type RecurringReminder = typeof recurringReminders.$inferSelect;

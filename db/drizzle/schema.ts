@@ -1040,3 +1040,39 @@ export const welcomeMessages = pgTable("welcome_messages", {
 }, (table) => [
 	check("welcome_messages_status", sql`status = ANY (ARRAY['scheduled'::text, 'sent'::text, 'skipped'::text])`),
 ]);
+
+export const absences = pgTable("absences", {
+	id: uuid().defaultRandom().primaryKey().notNull(),
+	userId: uuid("user_id").notNull(),
+	startDate: date("start_date").notNull(),
+	endDate: date("end_date").notNull(),
+	kind: text().notNull(),
+	details: text().default('').notNull(),
+	access: varchar({ length: 255 }).array().default(sql`ARRAY['internal']::varchar[]`).notNull(),
+	source: text().default('tool').notNull(),
+	insertedAt: timestamp("inserted_at", { mode: 'date' }).default(sql`timezone('UTC'::text, now())`).notNull(),
+	updatedAt: timestamp("updated_at", { mode: 'date' }).default(sql`timezone('UTC'::text, now())`).notNull(),
+}, (table) => [
+	index("absences_access_gin_idx").using("gin", table.access.asc().nullsLast().op("array_ops")),
+	index("absences_dates_idx").using("btree", table.startDate.asc().nullsLast().op("date_ops"), table.endDate.asc().nullsLast().op("date_ops")),
+	index("absences_user_dates_idx").using("btree", table.userId.asc().nullsLast().op("uuid_ops"), table.startDate.asc().nullsLast().op("date_ops"), table.endDate.asc().nullsLast().op("date_ops")),
+	check("absences_kind", sql`kind = ANY (ARRAY['off'::text, 'working_away'::text])`),
+	check("absences_access", sql`cardinality(access) > 0`),
+	check("absences_range", sql`end_date >= start_date`),
+]);
+
+export const holidayPlans = pgTable("holiday_plans", {
+	id: uuid().defaultRandom().primaryKey().notNull(),
+	userId: uuid("user_id").notNull(),
+	period: date().notNull(),
+	status: text().notNull(),
+	note: text(),
+	askedOn: date("asked_on"),
+	recheckOn: date("recheck_on"),
+	insertedAt: timestamp("inserted_at", { mode: 'date' }).default(sql`timezone('UTC'::text, now())`).notNull(),
+	updatedAt: timestamp("updated_at", { mode: 'date' }).default(sql`timezone('UTC'::text, now())`).notNull(),
+}, (table) => [
+	index("holiday_plans_period_idx").using("btree", table.period.asc().nullsLast().op("date_ops")),
+	unique("holiday_plans_user_period").on(table.userId, table.period),
+	check("holiday_plans_status", sql`status = ANY (ARRAY['asked'::text, 'reasked'::text, 'planned'::text, 'working'::text, 'off'::text, 'unsure'::text, 'declined'::text])`),
+]);

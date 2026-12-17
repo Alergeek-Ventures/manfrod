@@ -2,7 +2,7 @@ import { and, eq, gte } from "drizzle-orm";
 import { getGoogleAccount, isSystemUser, listUsers } from "../accounts.ts";
 import { db, tables } from "../db/index.ts";
 import type { User } from "../db/schema.ts";
-import { overlappingAbsences } from "../facts.ts";
+import { overlappingAbsences } from "../absences.ts";
 import { hasActiveSession } from "../firmowid.ts";
 import { ensureValidToken as googleToken, listEvents, type CalendarEvent } from "../google.ts";
 import { builtinProviders, ensureValidToken, getConnection } from "../mcp/index.ts";
@@ -27,7 +27,7 @@ export async function firmowidAccess(userId: string): Promise<{ mcpUrl: string; 
 }
 
 export async function isAbsent(userId: string, date: string): Promise<boolean> {
-  return (await overlappingAbsences(userId, date, date)).some((fact) => !/pracuje poza biurem/i.test(fact.value));
+  return (await overlappingAbsences(userId, date, date)).some((absence) => absence.kind === "off");
 }
 
 export async function wroteToday(userId: string, today: string): Promise<boolean> {

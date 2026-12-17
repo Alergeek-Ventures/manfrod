@@ -3,6 +3,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const pending = vi.hoisted(() => ({ current: null as Record<string, unknown> | null }));
 const sendEvent = vi.hoisted(() => vi.fn(async () => true));
 
+const addAbsenceAccess = vi.hoisted(() => vi.fn(async () => ({ id: "a1" })));
+
 vi.mock("../../lib/memory/pending.ts", () => ({
   getConfirmation: vi.fn(async () => (pending.current ? { channelId: "D1", payload: pending.current } : null)),
   deleteConfirmation: vi.fn(),
@@ -13,17 +15,17 @@ vi.mock("../../lib/memory/pending.ts", () => ({
 vi.mock("../../lib/slack/api.ts", () => ({ post: vi.fn(async () => ({ ok: true, body: {} })) }));
 vi.mock("../../lib/inngest/client.ts", () => ({ EVENTS: { absenceShared: "manfrod/absence.shared" }, sendEvent }));
 vi.mock("../../lib/memory/nodes.ts", () => ({ escalateNoteAccess: vi.fn(async () => ({ ok: true })) }));
-vi.mock("../../lib/facts.ts", () => ({ addAccess: vi.fn() }));
+vi.mock("../../lib/absences.ts", () => ({ addAbsenceAccess }));
 
 const { resolveEscalation } = await import("../../lib/memory/classifier.ts");
 
 const absence = { userId: "u1", startDate: "2026-11-02", endDate: "2026-11-06", working: false, details: "urlop" };
 const payload = (extra: Record<string, unknown>) => ({
-  node_id: "n1",
+  node_id: null,
+  absence_id: "a1",
   options: ["internal", "external/all"],
   preselected: ["internal", "external/all"],
-  write_access: ["private/u1"],
-  fact_key: "absence:u1:2026-11-02",
+  write_access: ["internal"],
   lang: "pl",
   author_slack_id: "U1",
   ...extra,
@@ -31,11 +33,15 @@ const payload = (extra: Record<string, unknown>) => ({
 const clicker = { slackUserId: "U1", threadTs: undefined };
 
 describe("resolveEscalation", () => {
-  beforeEach(() => sendEvent.mockClear());
+  beforeEach(() => {
+    sendEvent.mockClear();
+    addAbsenceAccess.mockClear();
+  });
 
-  it("starts the absence follow-up once the author picks who sees it", async () => {
+  it("starts the absence follow-up and widens absence access once the author picks who sees it", async () => {
     pending.current = payload({ absence });
-    await resolveEscalation("save", ["internal"], "D1", "1.0", clicker);
+    await resolveEscalation("save", ["external/all"], "D1", "1.0", clicker);
+    expect(addAbsenceAccess).toHaveBeenCalledWith("a1", "external/all");
     expect(sendEvent).toHaveBeenCalledWith("manfrod/absence.shared", absence);
   });
 

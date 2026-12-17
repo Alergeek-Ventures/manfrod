@@ -1,4 +1,4 @@
-import { and, asc, eq, gte, inArray, sql } from "drizzle-orm";
+import { and, asc, eq, gte, inArray, lte, sql } from "drizzle-orm";
 import { db, tables } from "./db/index.ts";
 import type { Desk, DeskReservation, User } from "./db/schema.ts";
 import { recordedAwayUserIds } from "./office/away.ts";
@@ -103,10 +103,12 @@ export async function cancelReservation(userId: string, label: string, date: str
   return (result.rowCount ?? 0) > 0;
 }
 
-export async function cancelReservationsForDate(userId: string, date: string): Promise<string[]> {
+export const cancelReservationsForDate = (userId: string, date: string) => cancelReservationsBetween(userId, date, date);
+
+export async function cancelReservationsBetween(userId: string, from: string, to: string): Promise<string[]> {
   const removed = await db
     .delete(deskReservations)
-    .where(and(eq(deskReservations.userId, userId), eq(deskReservations.date, date)))
+    .where(and(eq(deskReservations.userId, userId), gte(deskReservations.date, from), lte(deskReservations.date, to)))
     .returning({ deskId: deskReservations.deskId });
   if (removed.length === 0) return [];
   const rows = await db

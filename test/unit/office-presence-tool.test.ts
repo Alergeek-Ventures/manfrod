@@ -2,10 +2,16 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const people = vi.hoisted(() => ({ resolvePerson: vi.fn() }));
 const presence = vi.hoisted(() => ({ setPresence: vi.fn(async () => ({})), clearPresence: vi.fn(async () => true) }));
+const absences = vi.hoisted(() => ({
+  formatAbsenceRange: (start: string, end: string) => (start === end ? start : `${start}..${end}`),
+  overlappingAbsences: vi.fn(async () => [] as { startDate: string; endDate: string }[]),
+  upsertAbsence: vi.fn(async () => ({ absence: { id: "a1" }, outcome: "created", freedDesks: [], refreshedPlans: [] })),
+}));
 const accounts = vi.hoisted(() => ({ role: "user" }));
 
 vi.mock("../../lib/people.ts", () => people);
 vi.mock("../../lib/office/presence.ts", () => presence);
+vi.mock("../../lib/absences.ts", () => absences);
 vi.mock("../../lib/desks.ts", () => ({ cancelReservationsForDate: async () => [] }));
 vi.mock("../../agent/lib/desk-plan.ts", () => ({ refreshNote: async () => "" }));
 vi.mock("../../lib/accounts.ts", () => ({
@@ -59,5 +65,37 @@ describe("set-office-presence", () => {
   it("refuses outside team channels", async () => {
     expect(await tool.execute({ dates: ["2026-11-23"], status: "office" }, ctx(["external/acme"]))).toContain("only available");
     expect(people.resolvePerson).not.toHaveBeenCalled();
+  });
+
+  it("syncs leave ranges to absences", async () => {
+    const out = await tool.execute({ dates: ["2026-11-23", "2026-11-24", "2026-11-27"], status: "leave", note: "urlop" }, ctx());
+    expect(out).toContain("Saved: Natalia");
+    expect(absences.upsertAbsence).toHaveBeenCalledTimes(2);
+    expect(absences.upsertAbsence).toHaveBeenNthCalledWith(1, {
+      userId: "natalia",
+      startDate: "2026-11-23",
+      endDate: "2026-11-24",
+      kind: "off",
+      details: "urlop",
+      access: ["internal"],
+      source: "office_presence",
+    });
+    expect(absences.upsertAbsence).toHaveBeenNthCalledWith(2, {
+      userId: "natalia",
+      startDate: "2026-11-27",
+      endDate: "2026-11-27",
+      kind: "off",
+      details: "urlop",
+      access: ["internal"],
+      source: "office_presence",
+    });
+  });
+
+  it("warns on clear when an overlapping absence remains", async () => {
+    absences.overlappingAbsences.mockResolvedValueOnce([{ startDate: "2026-11-23", endDate: "2026-11-25" }]);
+    const out = await tool.execute({ dates: ["2026-11-23"], status: "clear" }, ctx());
+    expect(out).toContain("still has recorded absence(s)");
+    expect(out).toContain("2026-11-23..2026-11-25");
+    expect(out).toContain("cancel-vacation");
   });
 });

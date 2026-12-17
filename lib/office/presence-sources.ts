@@ -1,10 +1,9 @@
-import { and, eq, gte, inArray, like, lte } from "drizzle-orm";
+import { and, eq, gte, inArray, lte } from "drizzle-orm";
 import { db, tables } from "../db/index.ts";
 import type { OfficePresence } from "../db/schema.ts";
-import { parseDateRange } from "../facts.ts";
-import { compareDates } from "../time.ts";
+import type { AbsenceSignal } from "./presence-resolve.ts";
 
-const { deskReservations, desks, facts, officeMembers, officePresence, users } = tables;
+const { absences, deskReservations, desks, officeMembers, officePresence, users } = tables;
 
 export interface PersonRef {
   userId: string;
@@ -66,17 +65,16 @@ export async function loadExplicit(userIds: string[], date: string): Promise<Off
     .where(and(eq(officePresence.date, date), inArray(officePresence.userId, userIds)));
 }
 
-export async function loadAbsences(userIds: string[], date: string): Promise<Map<string, string[]>> {
-  const byUser = new Map<string, string[]>();
+export async function loadAbsences(userIds: string[], date: string): Promise<Map<string, AbsenceSignal[]>> {
+  const byUser = new Map<string, AbsenceSignal[]>();
   if (userIds.length === 0) return byUser;
   const rows = await db
-    .select({ userId: facts.setByUserId, value: facts.value })
-    .from(facts)
-    .where(and(like(facts.key, "absence:%"), inArray(facts.setByUserId, userIds)));
+    .select({ userId: absences.userId, kind: absences.kind, details: absences.details })
+    .from(absences)
+    .where(and(inArray(absences.userId, userIds), lte(absences.startDate, date), gte(absences.endDate, date)));
   for (const row of rows) {
-    const range = parseDateRange(row.value);
-    if (!row.userId || !range || compareDates(date, range.from) < 0 || compareDates(date, range.to) > 0) continue;
-    byUser.set(row.userId, [...(byUser.get(row.userId) ?? []), row.value]);
+    const kind = row.kind === "working_away" ? "working_away" : "off";
+    byUser.set(row.userId, [...(byUser.get(row.userId) ?? []), { kind, details: row.details }]);
   }
   return byUser;
 }

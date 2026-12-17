@@ -350,12 +350,12 @@ function MembersTab({ data, run, currentUserId }: { data: AccessData; run: Run; 
 
 function VacationsTab({ data, run, pending }: { data: AccessData; run: Run; pending: boolean }) {
   const [vacation, setVacation] = useState({ userId: "", startDate: "", endDate: "", note: "vacation" });
-  const [editing, setEditing] = useState<{ id: string; value: string } | null>(null);
+  const [editing, setEditing] = useState<{ id: string; details: string } | null>(null);
   const userItems = data.users.map((user) => ({ label: user.label, value: user.id }));
   return (
     <Section
       title="Vacations"
-      description='Saved as facts with access ["internal", "external/all"].'
+      description='Saved in absences with access ["internal", "external/all"].'
       empty="No vacations or absences saved."
       isEmpty={data.vacations.length === 0}
       action={
@@ -431,8 +431,8 @@ function VacationsTab({ data, run, pending }: { data: AccessData; run: Run; pend
         <TableHeader>
           <TableRow>
             <TableHead>Person</TableHead>
-            <TableHead>Key</TableHead>
-            <TableHead>Value</TableHead>
+            <TableHead>Dates</TableHead>
+            <TableHead>Details</TableHead>
             <TableHead>Access</TableHead>
             <TableHead>Updated</TableHead>
             <TableHead />
@@ -445,12 +445,19 @@ function VacationsTab({ data, run, pending }: { data: AccessData; run: Run; pend
                 <div className="font-medium">{row.user_name ?? "–"}</div>
                 <div className="font-mono text-xs text-muted-foreground">{row.user_slack_id ?? "system"}</div>
               </TableCell>
-              <TableCell className="font-mono text-xs text-muted-foreground">{row.key}</TableCell>
+              <TableCell>
+                <div className="font-mono text-xs">
+                  {row.start_date === row.end_date ? row.start_date : `${row.start_date}..${row.end_date}`}
+                </div>
+                <Badge variant="secondary" className="mt-1">
+                  {row.kind}
+                </Badge>
+              </TableCell>
               <TableCell className="min-w-80 whitespace-normal">
                 {editing?.id === row.id ? (
-                  <Textarea value={editing.value} onChange={(event) => setEditing({ id: row.id, value: event.target.value })} />
+                  <Textarea value={editing.details} onChange={(event) => setEditing({ id: row.id, details: event.target.value })} />
                 ) : (
-                  <span className="whitespace-pre-wrap">{row.value}</span>
+                  <span className="whitespace-pre-wrap">{row.details || "–"}</span>
                 )}
               </TableCell>
               <TableCell>
@@ -471,7 +478,7 @@ function VacationsTab({ data, run, pending }: { data: AccessData; run: Run; pend
                         size="sm"
                         onClick={() =>
                           run(
-                            () => updateVacation(row.id, editing.value),
+                            () => updateVacation(row.id, editing.details),
                             () => setEditing(null),
                           )
                         }
@@ -484,7 +491,7 @@ function VacationsTab({ data, run, pending }: { data: AccessData; run: Run; pend
                     </>
                   ) : (
                     <>
-                      <Button size="sm" variant="ghost" onClick={() => setEditing({ id: row.id, value: row.value })}>
+                      <Button size="sm" variant="ghost" onClick={() => setEditing({ id: row.id, details: row.details })}>
                         <PencilIcon data-icon="inline-start" />
                         Edit
                       </Button>

@@ -7,7 +7,7 @@ import { ADMIN_ROLE } from "@/lib/accounts.ts";
 import { auth } from "@/lib/auth.ts";
 import { db, tables } from "@/lib/db/index.ts";
 import { isLanguageCode, setLanguages } from "@/lib/agent-settings.ts";
-import { setFact } from "@/lib/facts.ts";
+import { deleteAbsenceById, updateAbsenceById, upsertAbsence } from "@/lib/absences.ts";
 import { sweepAutoMerge } from "@/lib/self-modify-merge/index.ts";
 import { setAutoMerge } from "@/lib/self-modify-merge/settings.ts";
 import { setWelcomeEnabled } from "@/lib/welcome/store.ts";
@@ -86,28 +86,31 @@ export async function saveVacation(userId: string, startDate: string, endDate: s
   await requireAdmin();
   if (userId === "" || startDate === "" || endDate === "") return { ok: false, message: "Select a person and vacation dates" };
   try {
-    await setFact(
-      `absence:${userId}:${startDate}`,
-      `${startDate}..${endDate} — ${note || "vacation"}`,
-      ["internal", "external/all"],
+    await upsertAbsence({
       userId,
-    );
+      startDate,
+      endDate,
+      kind: "off",
+      details: note || "vacation",
+      access: ["internal", "external/all"],
+      source: "admin",
+    });
   } catch (error) {
     return { ok: false, message: `Error: ${errorText(error)}` };
   }
   return done("Vacation saved");
 }
 
-export async function updateVacation(id: string, value: string): Promise<Result> {
+export async function updateVacation(id: string, details: string): Promise<Result> {
   await requireAdmin();
-  const result = await db.update(tables.facts).set({ value }).where(eq(tables.facts.id, id)).returning({ id: tables.facts.id });
-  return result.length === 0 ? { ok: false, message: "Vacation not found" } : done("Vacation updated");
+  const updated = await updateAbsenceById(id, { details });
+  return updated ? done("Vacation updated") : { ok: false, message: "Vacation not found" };
 }
 
 export async function deleteVacation(id: string): Promise<Result> {
   await requireAdmin();
-  const result = await db.delete(tables.facts).where(eq(tables.facts.id, id)).returning({ id: tables.facts.id });
-  return result.length === 0 ? { ok: false, message: "Vacation not found" } : done("Vacation deleted");
+  const removed = await deleteAbsenceById(id);
+  return removed ? done("Vacation deleted") : { ok: false, message: "Vacation not found" };
 }
 
 export async function saveCron(id: string, cron: string, timezone: string, instructions: string): Promise<Result> {

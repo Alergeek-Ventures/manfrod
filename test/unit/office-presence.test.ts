@@ -62,16 +62,16 @@ describe("resolvePresence", () => {
 
   it("follows the documented priority", () => {
     const habit = days([false, false, false, false]);
-    expect(resolvePresence({ ...base, leaveRequests: [leave], absences: ["x"], visit: { note: "v" } })).toMatchObject({
+    expect(resolvePresence({ ...base, leaveRequests: [leave], absences: [{ kind: "off" }], visit: { note: "v" } })).toMatchObject({
       status: "leave",
       sources: ["firmowid_leave"],
       reason: "urlop w Firmowidzie",
     });
-    expect(resolvePresence({ ...base, absences: ["2026-11-19..2026-11-19 — urlop"], visit: { note: "v" } })).toMatchObject({
+    expect(resolvePresence({ ...base, absences: [{ kind: "off", details: "urlop" }], visit: { note: "v" } })).toMatchObject({
       status: "leave",
       sources: ["absence"],
     });
-    expect(resolvePresence({ ...base, absences: ["2026-11-19..2026-11-19 — pracuje poza biurem: konferencja"] })).toMatchObject({
+    expect(resolvePresence({ ...base, absences: [{ kind: "working_away", details: "konferencja" }] })).toMatchObject({
       status: "remote",
       sources: ["absence"],
     });
