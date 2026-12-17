@@ -3,6 +3,7 @@ import { config } from "./config.ts";
 import { db, tables } from "./db/index.ts";
 import type { KalafiorniaConnection } from "./db/schema.ts";
 import { logger } from "./log.ts";
+import { foldName } from "./names.ts";
 
 const { kalafiorniaConnections } = tables;
 const BASE_URL = "https://kalafiornia.pl";
@@ -72,6 +73,10 @@ async function openDoorRequest(session: string, doorId: string): Promise<KResult
       signal: timeout(),
     });
     const body = await readBody(response);
+    if (response.status === 401) {
+      log.warn(`Kalafiornia.Client: open_door failed: HTTP ${response.status} ${JSON.stringify(body)}`);
+      return { ok: false, error: "not_logged_in" };
+    }
     if (response.status === 200) {
       if (typeof body === "string" && body.trim() === "Not logged in.") return { ok: false, error: "not_logged_in" };
       return { ok: true, value: body };
@@ -141,8 +146,8 @@ export async function listOfficeAccessLog(opts: { since?: string | Date; userNam
     entries = entries.filter((entry) => entry.time >= since);
   }
   if (opts.userName) {
-    const wanted = opts.userName.toLowerCase();
-    entries = entries.filter((entry) => (entry.user_name ?? "").toLowerCase().includes(wanted));
+    const wanted = foldName(opts.userName);
+    if (wanted) entries = entries.filter((entry) => foldName(entry.user_name ?? "").includes(wanted));
   }
   return { ok: true, value: entries };
 }
