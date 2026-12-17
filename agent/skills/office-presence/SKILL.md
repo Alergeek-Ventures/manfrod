@@ -21,8 +21,10 @@ gets a reaction. Check `list-office-presence` before recording them again.
 `set-office-presence` with the dates and `office`, `remote` or `leave`.
 When they take it back ("jednak nie wiem") → status `clear`. Confirm in a few
 words. Remote or away also frees their desk bookings for those days, and a
-posted desk plan is updated by the tool. Time off (urlop, L4, wolne) is also an absence: call `report-vacation`
-too, as the vacation-tracking skill says.
+posted desk plan is updated by the tool. Status `leave` also records an
+absence in `absences`; for multi-day vacations with details or client
+visibility, prefer `report-vacation` (or `cancel-vacation` when an absence is
+called off).
 
 ## People coming to the office
 Any mention of people coming, wherever you see it ("w czwartek przyjeżdża 4

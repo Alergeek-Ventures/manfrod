@@ -5,6 +5,7 @@ import { isChannelMember } from "../lib/slack.ts";
 import { defineManfrodTool } from "../lib/define-tool.ts";
 
 export default defineManfrodTool({
+  deferred: true,
   keepSecretPlaceholders: true,
   description:
     "Post a short note about the current user's absence to Slack channels they are a member of, e.g. their project channels. Only after they agreed to it and approved the wording. Mention them as <@SLACK_ID> in the text.",
