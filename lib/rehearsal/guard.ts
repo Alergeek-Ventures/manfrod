@@ -23,6 +23,7 @@ export const READ_ONLY_TOOLS: ReadonlySet<string> = new Set([
   "list-desk-reservations",
   "list-desks",
   "list-facts",
+  "list-job-events",
   "list-office-access-log",
   "list-office-presence",
   "list-projects",

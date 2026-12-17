@@ -33,6 +33,7 @@ const ctx = (channel: string, threadTs: string): ToolCtx => ({
   findingId: null,
   taskId: null,
   capabilityRequestId: null,
+  recurringReminderId: null,
 });
 
 const invalidBlocks = { ok: false, body: {}, error: "invalid_blocks" };
