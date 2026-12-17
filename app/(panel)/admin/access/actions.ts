@@ -93,6 +93,7 @@ export async function saveVacation(userId: string, startDate: string, endDate: s
       kind: "off",
       details: note || "vacation",
       access: ["internal", "external/all"],
+      replaceAccess: true,
       source: "admin",
     });
   } catch (error) {

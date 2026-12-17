@@ -70,9 +70,12 @@ describe("set-office-presence", () => {
     expect(people.resolvePerson).not.toHaveBeenCalled();
   });
 
-  it("records leave days, releases desks and starts the follow-up for each new absence of the caller", async () => {
-    const added = { id: "a1", endDate: "2099-12-23" };
-    absences.addLeave.mockResolvedValueOnce([added, { id: "past", endDate: "2020-01-01" }]);
+  it("records leave days, releases desks and starts one follow-up for all new absences of the caller", async () => {
+    const added = [
+      { id: "a1", endDate: "2099-12-23" },
+      { id: "a2", endDate: "2099-12-30" },
+    ];
+    absences.addLeave.mockResolvedValueOnce([...added, { id: "past", endDate: "2020-01-01" }]);
     desks.cancelReservationsForDate.mockResolvedValueOnce(["A1"]);
     const out = await tool.execute({ dates: ["2099-12-23"], status: "leave", note: " urlop " }, ctx());
     expect(absences.addLeave).toHaveBeenCalledWith({
@@ -86,8 +89,11 @@ describe("set-office-presence", () => {
     expect(out).toContain("Asked in the thread");
   });
 
-  it("does not start the follow-up for covered days or for an absence an admin records for someone else", async () => {
-    await tool.execute({ dates: ["2099-12-23"], status: "leave" }, ctx());
+  it("has nothing to follow up on for covered days and leaves an absence an admin records for someone else alone", async () => {
+    followUpAbsence.mockResolvedValueOnce(false);
+    expect(await tool.execute({ dates: ["2099-12-23"], status: "leave" }, ctx())).not.toContain("Asked in the thread");
+    expect(followUpAbsence).toHaveBeenCalledExactlyOnceWith(expect.anything(), []);
+    followUpAbsence.mockClear();
     accounts.role = "admin";
     people.resolvePerson.mockResolvedValueOnce({ ok: true, user: { id: "odul", slackId: "UODUL", name: "Odul" } });
     absences.addLeave.mockResolvedValueOnce([{ id: "a2", endDate: "2099-12-23" }]);

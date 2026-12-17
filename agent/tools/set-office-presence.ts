@@ -61,9 +61,10 @@ export default defineManfrodTool({
     if (status === "leave") {
       const added = await addLeave({ userId: target.id, dates: days, details: trimmedNote ?? "", source: "office_presence" });
       if (target.id === caller.id) {
-        for (const absence of added.filter((row) => row.endDate >= localToday())) {
-          asked = (await followUpAbsence(ctx, absence)) || asked;
-        }
+        asked = await followUpAbsence(
+          ctx,
+          added.filter((row) => row.endDate >= localToday()),
+        );
       }
     }
     const freed =

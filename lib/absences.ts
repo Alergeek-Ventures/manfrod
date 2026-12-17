@@ -1,4 +1,4 @@
-import { and, asc, eq, gte, inArray, lt, lte } from "drizzle-orm";
+import { and, asc, eq, gte, inArray, lt, lte, sql } from "drizzle-orm";
 import { isUuid } from "./accounts.ts";
 import { db, tables } from "./db/index.ts";
 import type { Absence } from "./db/schema.ts";
@@ -25,6 +25,7 @@ export interface UpsertAbsenceInput {
   kind: AbsenceKind;
   details: string;
   access: string[];
+  replaceAccess?: boolean;
   source?: string;
 }
 
@@ -257,7 +258,7 @@ export async function upsertAbsence(input: UpsertAbsenceInput): Promise<UpsertAb
         endDate: input.endDate,
         kind: input.kind,
         details,
-        access: sharedAccess(input.userId, overlapping),
+        access: input.replaceAccess ? access : sharedAccess(input.userId, overlapping),
         source,
         updatedAt: new Date(),
       })
@@ -281,16 +282,17 @@ export async function upsertAbsence(input: UpsertAbsenceInput): Promise<UpsertAb
   return { absence, outcome, freedDesks, refreshedPlans };
 }
 
-export async function addAbsenceAccess(id: string, level: string): Promise<Absence | null> {
-  if (!isUuid(id)) return null;
-  const [existing] = await db.select().from(absences).where(eq(absences.id, id)).limit(1);
-  if (!existing) return null;
-  const [updated] = await db
+export async function addAbsencesAccess(ids: string[], level: string): Promise<number> {
+  const valid = ids.filter(isUuid);
+  if (valid.length === 0) return 0;
+  const result = await db
     .update(absences)
-    .set({ access: [...new Set([...existing.access, level])], updatedAt: new Date() })
-    .where(eq(absences.id, existing.id))
-    .returning();
-  return updated ?? null;
+    .set({
+      access: sql`CASE WHEN ${level} = ANY(${absences.access}) THEN ${absences.access} ELSE array_append(${absences.access}, ${level}::varchar) END`,
+      updatedAt: new Date(),
+    })
+    .where(inArray(absences.id, valid));
+  return result.rowCount ?? 0;
 }
 
 export async function deleteAbsences(userId: string, startDate: string, endDate: string): Promise<DeleteAbsencesResult> {

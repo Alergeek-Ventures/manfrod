@@ -69,12 +69,16 @@ export default defineManfrodTool({
       if (message) {
         await settleMessage(message.channel, message.ts);
       }
-      const asked = await followUpAbsence(ctx, absence, outcome);
+      const asked = await followUpAbsence(ctx, [absence], outcome);
 
       const range = formatAbsenceRange(start_date, end_date);
       const freed = freedDesks.length > 0 ? ` Zwolniłem rezerwacje biurek: ${freedDesks.join(", ")}.` : "";
       const escalated = asked ? " Zapytałem w wątku o udostępnienie klientom." : "";
-      return `Zapisałem nieobecność: ${range} (${absenceKindLabel(kind)}${detailsText ? ` — ${detailsText}` : ""}).${freed}${escalated}`;
+      const shared =
+        outcome === "replaced" && absence.access.some((level) => level.startsWith("external/"))
+          ? " Ta nieobecność była już udostępniona klientom, więc poprawione daty i szczegóły też są dla nich widoczne."
+          : "";
+      return `Zapisałem nieobecność: ${range} (${absenceKindLabel(kind)}${detailsText ? ` — ${detailsText}` : ""}).${freed}${escalated}${shared}`;
     } catch (error) {
       return `Błąd zapisu: ${(error as Error).message}`;
     }

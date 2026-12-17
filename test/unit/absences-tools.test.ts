@@ -58,6 +58,8 @@ vi.mock("../../lib/secrets.ts", () => ({
   runWithSecrets: (_use: unknown, input: unknown, run: (resolved: unknown) => Promise<unknown>) => run(input),
 }));
 
+const { followUpAbsence } = await import("../../agent/lib/absence-follow-up.ts");
+
 type Tool = { execute: (input: unknown, ctx: unknown) => Promise<string> };
 const listAbsencesTool = (await import("../../agent/tools/list-absences.ts")).default as unknown as Tool;
 const reportVacationTool = (await import("../../agent/tools/report-vacation.ts")).default as unknown as Tool;
@@ -189,7 +191,7 @@ describe("report-vacation", () => {
       access: ["internal"],
       source: "tool",
     });
-    expect(classifierMock.postAbsenceEscalation).toHaveBeenCalledWith(expect.objectContaining({ absenceId: "abs-1", channelId: "D1" }));
+    expect(classifierMock.postAbsenceEscalation).toHaveBeenCalledWith(expect.objectContaining({ absenceIds: ["abs-1"], channelId: "D1" }));
     expect(inngestMock.sendEvent).toHaveBeenCalledWith("manfrod/absence.asked", expect.objectContaining({ userId: "u1" }));
     expect(pendingMock.settleMessage).toHaveBeenCalledExactlyOnceWith("D1", "1700000000.000100");
     expect(out).toContain("Zwolniłem rezerwacje biurek: A1");
@@ -203,12 +205,13 @@ describe("report-vacation", () => {
     expect(pendingMock.settleMessage).toHaveBeenCalledExactlyOnceWith("D1", "1700000000.000100");
     expect(classifierMock.postAbsenceEscalation).toHaveBeenCalledWith(expect.objectContaining({ writeAccess: ["internal"] }));
     expect(out).toContain("Zapytałem w wątku");
+    expect(out).not.toContain("już udostępniona");
 
     vi.clearAllMocks();
     const shared = recorded({ access: ["internal", "external/all"] });
     absencesMock.upsertAbsence.mockResolvedValueOnce({ absence: shared, outcome: "replaced", freedDesks: [], refreshedPlans: [] });
     classifierMock.postAbsenceEscalation.mockResolvedValueOnce(false);
-    await reportVacationTool.execute(range, ctx());
+    expect(await reportVacationTool.execute(range, ctx())).toContain("już udostępniona klientom");
     expect(classifierMock.postAbsenceEscalation).toHaveBeenCalledWith(expect.objectContaining({ writeAccess: shared.access }));
     expect(inngestMock.sendEvent).not.toHaveBeenCalled();
   });
@@ -239,6 +242,24 @@ describe("report-vacation", () => {
   it("refuses invalid dates", async () => {
     expect(await reportVacationTool.execute({ start_date: "2026-12-25", end_date: "2026-12-20" }, ctx())).toContain("Invalid dates");
     expect(absencesMock.upsertAbsence).not.toHaveBeenCalled();
+  });
+});
+
+describe("followUpAbsence", () => {
+  it("asks once about separate ranges and names the exact days", async () => {
+    const rows = [
+      recorded({ startDate: "2026-12-04", endDate: "2026-12-04" }),
+      recorded({ id: "abs-2", startDate: "2026-12-11", endDate: "2026-12-11" }),
+    ];
+    const msgCtx = { channel: "D1", ts: "1.0", threadTs: null, slackUserId: "U1" };
+    expect(await followUpAbsence({ msgCtx }, rows as never)).toBe(true);
+    expect(classifierMock.postAbsenceEscalation).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ absenceIds: ["abs-1", "abs-2"], content: expect.stringContaining("tylko 2026-12-04, 2026-12-11") }),
+    );
+    expect(inngestMock.sendEvent).toHaveBeenCalledExactlyOnceWith(
+      "manfrod/absence.asked",
+      expect.objectContaining({ startDate: "2026-12-04", endDate: "2026-12-11", details: "urlop (tylko 2026-12-04, 2026-12-11)" }),
+    );
   });
 });
 

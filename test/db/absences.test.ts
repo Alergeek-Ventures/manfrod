@@ -5,7 +5,8 @@ const enabled = Boolean(process.env.TEST_DATABASE_URL);
 if (enabled) process.env.DATABASE_URL = process.env.TEST_DATABASE_URL;
 
 const { findOrCreateBySlackId } = await import("../../lib/accounts.ts");
-const { addLeave, deleteAbsences, listAbsences, overlappingAbsences, upsertAbsence } = await import("../../lib/absences.ts");
+const { addAbsencesAccess, addLeave, deleteAbsences, listAbsences, overlappingAbsences, upsertAbsence } =
+  await import("../../lib/absences.ts");
 const { loadExplicit } = await import("../../lib/office/presence-sources.ts");
 const { setPresence } = await import("../../lib/office/presence-store.ts");
 
@@ -57,6 +58,37 @@ describe.skipIf(!enabled)("absences store", () => {
     expect((await record(user.id, "2031-07-01", "2031-07-04", ["external/all"])).absence.access).toEqual(["internal"]);
     await record(user.id, "2031-07-06", "2031-07-07", [`private/${user.id}`]);
     expect((await record(user.id, "2031-07-01", "2031-07-07", ["internal"])).absence.access).toEqual([`private/${user.id}`]);
+  });
+
+  it("sets access explicitly when the admin panel replaces an absence", async () => {
+    const user = await person();
+    await record(user.id, "2031-07-01", "2031-07-04", ["internal"]);
+    const access = ["internal", "external/all"];
+    const { absence, outcome } = await upsertAbsence({
+      userId: user.id,
+      startDate: "2031-07-02",
+      endDate: "2031-07-04",
+      kind: "off",
+      details: "vacation",
+      access,
+      replaceAccess: true,
+      source: "admin",
+    });
+    expect(outcome).toBe("replaced");
+    expect(absence.access).toEqual(access);
+    expect(await listAbsences(["external/all"], { userId: user.id })).toHaveLength(1);
+  });
+
+  it("shares several absences at once without repeating a level and counts only existing ones", async () => {
+    const user = await person();
+    const { absence: first } = await record(user.id, "2031-07-01", "2031-07-01", ["internal"]);
+    const { absence: second } = await record(user.id, "2031-07-08", "2031-07-08", ["internal", "external/all"]);
+    expect(await addAbsencesAccess([first.id, second.id, randomUUID()], "external/all")).toBe(2);
+    expect((await listAbsences(["external/all"], { userId: user.id })).map((row) => row.access)).toEqual([
+      ["internal", "external/all"],
+      ["internal", "external/all"],
+    ]);
+    expect(await addAbsencesAccess([randomUUID()], "external/all")).toBe(0);
   });
 
   it("adds only uncovered leave days, so shared holidays stay as they were and cancelling an added day keeps them", async () => {

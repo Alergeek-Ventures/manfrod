@@ -86,7 +86,7 @@ export async function take(channelId: string | null | undefined, ts: string | nu
 
 export interface ConfirmationPayload {
   node_id: string | null;
-  absence_id?: string | null;
+  absence_ids?: string[];
   options: string[];
   preselected: string[];
   write_access: string[];

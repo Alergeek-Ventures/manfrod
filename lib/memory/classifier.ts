@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import type { BufferedMessage, Project } from "../db/schema.ts";
 import { getUserBySlackId } from "../accounts.ts";
-import { addAbsenceAccess, overlappingAbsences, upcomingAbsences, upsertAbsence } from "../absences.ts";
+import { addAbsencesAccess, overlappingAbsences, upcomingAbsences, upsertAbsence } from "../absences.ts";
 import { channelLanguage } from "../agent-settings.ts";
 import { EVENTS, sendEvent, type AbsenceRecordedData } from "../inngest/client.ts";
 import { broadcast } from "../events/index.ts";
@@ -18,7 +18,7 @@ import { resolvePerson } from "../people.ts";
 import { addReaction, post } from "../slack/api.ts";
 import { addDays, isValidIsoDate, localToday, weekdayName, withWeekday } from "../time.ts";
 import { embedQuery } from "../voyage.ts";
-import { clientIdForProject, ensureMembership, getActiveMapping, isPrivate, privateLevel } from "./access.ts";
+import { channelAudience, clientIdForProject, ensureMembership, getActiveMapping, isPrivate, privateLevel } from "./access.ts";
 import { detect, ensureMapping } from "./channel-detector.ts";
 import { createLink, createNode, deleteLinkAs, deleteNodeAs, escalateNoteAccess } from "./nodes.ts";
 import { lastAssistantMessageBefore, lastSentDmBefore, newestPrior } from "./messages.ts";
@@ -364,7 +364,7 @@ async function createAbsence(result: Result, message: BufferedMessage, batch: Ba
     (await postEscalationQuestion(
       batch.channelId,
       message,
-      { nodeId: null, absenceId: saved.id, content: note },
+      { nodeId: null, absenceIds: [saved.id], content: note },
       proposal,
       saved.access,
       absence,
@@ -507,14 +507,7 @@ async function askHuman(result: Result, message: BufferedMessage, batch: Batch, 
       embedding,
       projectId: noteProjectId(batch.projects, batch.projectId, result),
     });
-    await postEscalationQuestion(
-      batch.channelId,
-      message,
-      { nodeId: node.id, absenceId: null, content: note },
-      proposal,
-      writeAccess,
-      null,
-    );
+    await postEscalationQuestion(batch.channelId, message, { nodeId: node.id, absenceIds: [], content: note }, proposal, writeAccess, null);
   } catch (error) {
     log.info(`Classifier ask_human skipped for ${batch.channelId}: ${(error as Error).message}`);
   }
@@ -630,7 +623,7 @@ function checkboxOption(level: string, language: Lang) {
 
 interface EscalationTarget {
   nodeId: string | null;
-  absenceId: string | null;
+  absenceIds: string[];
   content: string;
 }
 
@@ -638,7 +631,7 @@ export async function postAbsenceEscalation(params: {
   channelId: string;
   threadTs: string;
   authorSlackId?: string;
-  absenceId: string;
+  absenceIds: string[];
   content: string;
   writeAccess: string[];
   absence: AbsenceRecordedData;
@@ -652,7 +645,7 @@ export async function postAbsenceEscalation(params: {
   return postEscalationQuestion(
     params.channelId,
     { ts: params.threadTs, user: params.authorSlackId ?? "" },
-    { nodeId: null, absenceId: params.absenceId, content: params.content },
+    { nodeId: null, absenceIds: params.absenceIds, content: params.content },
     proposal,
     params.writeAccess,
     params.absence,
@@ -667,8 +660,10 @@ async function postEscalationQuestion(
   writeAccess: string[],
   absence: AbsenceRecordedData | null,
 ): Promise<boolean> {
+  const isAbsence = target.absenceIds.length > 0;
+  if (isAbsence && (await channelAudience(channelId)) === "external") return false;
   const language: Lang = (await channelLanguage(channelId)).code === "pl" ? "pl" : "en";
-  const prompt = escalationPromptText(language, target.content, currentLevelText(language, writeAccess), target.absenceId !== null);
+  const prompt = escalationPromptText(language, target.content, currentLevelText(language, writeAccess), isAbsence);
   const initial = proposal.options.filter((level) => proposal.preselected.includes(level)).map((level) => checkboxOption(level, language));
   const checkboxes: Record<string, unknown> = {
     type: "checkboxes",
@@ -704,7 +699,7 @@ async function postEscalationQuestion(
   }
   await putConfirmation(response.body.ts, channelId, {
     node_id: target.nodeId,
-    absence_id: target.absenceId,
+    absence_ids: target.absenceIds,
     options: proposal.options,
     preselected: proposal.preselected,
     write_access: writeAccess,
@@ -766,9 +761,9 @@ export async function preselectedLevels(botTs: string): Promise<string[]> {
 
 const formatLevels = (levels: string[]) => levels.map((level) => `\`${level}\``).join(", ");
 
-async function recordedAbsenceId({ userId, startDate, endDate }: AbsenceRecordedData): Promise<string | null> {
+async function recordedAbsenceIds({ userId, startDate, endDate }: AbsenceRecordedData): Promise<string[]> {
   const rows = await overlappingAbsences(userId, startDate, endDate);
-  return rows.find((row) => row.startDate === startDate && row.endDate === endDate)?.id ?? null;
+  return rows.filter((row) => row.startDate === startDate && row.endDate === endDate).map((row) => row.id);
 }
 
 async function applyEscalation(levels: string[], payload: ConfirmationPayload): Promise<string> {
@@ -780,21 +775,20 @@ async function applyEscalation(levels: string[], payload: ConfirmationPayload): 
       : `👌 OK, the note stays ${currentLevelText("en", writeAccess)}.`;
   }
 
-  const absenceId = payload.absence_id ?? (payload.absence ? await recordedAbsenceId(payload.absence) : null);
+  const absenceIds = payload.absence_ids ?? (payload.absence ? await recordedAbsenceIds(payload.absence) : []);
   const applied: string[] = [];
   const failed: string[] = [];
   const ordered = [...levels].sort((a, b) => (a === "internal" ? 0 : 1) - (b === "internal" ? 0 : 1));
   for (const level of ordered) {
-    if (absenceId) {
+    if (absenceIds.length > 0) {
       try {
-        const updated = await addAbsenceAccess(absenceId, level);
-        if (updated) {
+        if ((await addAbsencesAccess(absenceIds, level)) > 0) {
           applied.push(level);
         } else {
           failed.push(level);
         }
       } catch (error) {
-        log.warn(`Classifier widen_absence_access failed for ${absenceId}: ${(error as Error).message}`);
+        log.warn(`Classifier widen_absence_access failed for ${absenceIds.join(", ")}: ${(error as Error).message}`);
         failed.push(level);
       }
       continue;

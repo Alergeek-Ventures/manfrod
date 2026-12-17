@@ -1,3 +1,4 @@
+import { formatAbsenceRange } from "../../lib/absences.ts";
 import { flaggable, type ToolCtx } from "../../lib/agent/context.ts";
 import type { Absence } from "../../lib/db/schema.ts";
 import { EVENTS, sendEvent, type AbsenceRecordedData } from "../../lib/inngest/client.ts";
@@ -6,11 +7,16 @@ import { absenceNote } from "./vacation.ts";
 
 export async function followUpAbsence(
   ctx: Pick<ToolCtx, "msgCtx">,
-  absence: Absence,
+  absences: Absence[],
   outcome: "created" | "replaced" = "created",
 ): Promise<boolean> {
-  const { userId, startDate, endDate, access, details } = absence;
-  const working = absence.kind === "working_away";
+  if (absences.length === 0) return false;
+  const [{ userId, kind, access, details: described }] = absences;
+  const { startDate } = absences[0];
+  const { endDate } = absences.at(-1)!;
+  const ranges = absences.map((row) => formatAbsenceRange(row.startDate, row.endDate)).join(", ");
+  const details = absences.length > 1 ? `${described} (tylko ${ranges})`.trim() : described;
+  const working = kind === "working_away";
   const summary = await absenceNote(userId, startDate, endDate, working, details);
   const data: AbsenceRecordedData = { userId, startDate, endDate, working, details: details || summary };
   const message = flaggable(ctx.msgCtx);
@@ -20,7 +26,7 @@ export async function followUpAbsence(
       channelId: message.channel,
       threadTs: ctx.msgCtx.threadTs ?? message.ts,
       authorSlackId: ctx.msgCtx.slackUserId ?? undefined,
-      absenceId: absence.id,
+      absenceIds: absences.map((row) => row.id),
       content: summary,
       writeAccess: access,
       absence: data,
