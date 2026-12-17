@@ -14,13 +14,17 @@ vi.mock("../../lib/inngest/client.ts", async (original) => ({ ...(await original
 const { db, tables } = await import("../../lib/db/index.ts");
 const { and, eq, inArray, sql } = await import("drizzle-orm");
 const { findOrCreateBySlackId } = await import("../../lib/accounts.ts");
-const { confirmJobProposal, ownPendingProposal, pendingProposalsInThread, proposeJob, updateJobProposal } =
-  await import("../../lib/tasks/job-proposals.ts");
+const { confirmJobProposal, ownPendingProposal, proposeJob, updateJobProposal } = await import("../../lib/tasks/job-proposals.ts");
 const { closeTask, getTask, insertTask, scheduleMissingChecks } = await import("../../lib/tasks/index.ts");
 
 const { agentTasks, jobProposals, jobs, users } = tables;
+const pendingInThread = () =>
+  db
+    .select()
+    .from(jobProposals)
+    .where(and(eq(jobProposals.channelId, CHANNEL), eq(jobProposals.threadTs, threadTs), eq(jobProposals.status, "pending")));
 const userIds: string[] = [];
-const CHANNEL = `C${randomUUID().slice(0, 8).toUpperCase()}`;
+const CHANNEL = `D${randomUUID().slice(0, 8).toUpperCase()}`;
 let threadTs = "";
 let sequence = 100;
 
@@ -69,15 +73,19 @@ describe.skipIf(!enabled)("job proposals in the database", () => {
     await propose(second, "Second");
     expect((await ownPendingProposal(first, CHANNEL, threadTs))?.draft.title).toBe("First");
     expect((await ownPendingProposal(second, CHANNEL, threadTs))?.draft.title).toBe("Second");
-    expect(await pendingProposalsInThread(CHANNEL, threadTs)).toHaveLength(2);
-    expect(await ownPendingProposal(await person(), CHANNEL, threadTs)).toBeNull();
+    expect(await pendingInThread()).toHaveLength(2);
+    const admin = await person();
+    await db.update(users).set({ role: "admin" }).where(eq(users.id, admin));
+    expect(await ownPendingProposal(admin, CHANNEL, threadTs)).toBeNull();
+    const id = (await ownPendingProposal(first, CHANNEL, threadTs))!.id;
+    for (const other of [second, admin]) expect(await confirmJobProposal(id, other)).toMatchObject({ ok: false, reason: "not_found" });
   });
 
   it("posts one card when the same person proposes twice in parallel", async () => {
     const owner = await person();
     const results = await Promise.all([propose(owner, "A"), propose(owner, "B")]);
     expect(results.some((result) => result.ok)).toBe(true);
-    expect(await pendingProposalsInThread(CHANNEL, threadTs)).toHaveLength(1);
+    expect(await pendingInThread()).toHaveLength(1);
     expect(mocks.post.mock.calls.filter(([endpoint]) => endpoint === "chat.postMessage")).toHaveLength(1);
   });
 

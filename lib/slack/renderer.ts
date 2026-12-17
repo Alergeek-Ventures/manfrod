@@ -22,6 +22,7 @@ import {
   runThread,
   touchProactiveThread,
 } from "../proactive.ts";
+import { hidesProgressDetails } from "../tasks/job-privacy.ts";
 import { bindRunRecords } from "../proactive-bindings.ts";
 import { claimProactivePost, releaseProactivePost } from "../proactive-limits.ts";
 import { post, setTitle, type SlackBody } from "./api.ts";
@@ -314,14 +315,15 @@ export const manfrodRenderer = defineSlackRenderer({
       });
       for (const action of actions) {
         const name = "toolName" in action ? action.toolName : action.kind;
-        const label = event.presentation?.[action.callId]?.label?.trim();
+        const hidden = hidesProgressDetails(name);
+        const label = hidden ? null : event.presentation?.[action.callId]?.label?.trim();
         const title = label || humanize(name);
         taskTitles.set(action.callId, title);
         stream.task({
           id: action.callId,
           title,
           status: "in_progress",
-          details: label ? null : argsPreview("input" in action ? action.input : null),
+          details: label || hidden ? null : argsPreview("input" in action ? action.input : null),
         });
       }
       const turnKey = `${ctx.session.id}:${event.turnId}`;
@@ -353,14 +355,16 @@ export const manfrodRenderer = defineSlackRenderer({
       const stream = getStream(at.channel, at.threadTs);
       if (!stream) return;
       const isError = "isError" in result && result.isError === true;
-      const title = taskTitles.get(result.callId) ?? humanize("toolName" in result ? result.toolName : result.kind);
+      const name = "toolName" in result ? result.toolName : result.kind;
+      const title = taskTitles.get(result.callId) ?? humanize(name);
       taskTitles.delete(result.callId);
       const label = event.presentation?.[result.callId]?.label?.trim();
+      const output = label && label !== title && !isError ? label : resultSummary("output" in result ? result.output : null);
       stream.task({
         id: result.callId,
         title,
         status: isError ? "error" : "complete",
-        output: label && label !== title && !isError ? label : resultSummary("output" in result ? result.output : null),
+        output: hidesProgressDetails(name) ? null : output,
       });
     },
 

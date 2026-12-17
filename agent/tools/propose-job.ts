@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { SELF_REVIEW_KIND } from "../../lib/self-review/rules.ts";
 import { DRAFT_LIMITS, foreignFields, PROPOSAL_KINDS, proposeJob } from "../../lib/tasks/job-proposals.ts";
+import { privateNote } from "../../lib/tasks/job-privacy.ts";
 import { MAX_CHECK_MINUTES, MAX_CHECKS, MIN_CHECK_MINUTES } from "../../lib/tasks/index.ts";
 import { MAX_RUNS_PER_DAY } from "../../lib/memory/reminders.ts";
 import { defineManfrodTool } from "../lib/define-tool.ts";
@@ -21,7 +22,7 @@ const formatErrors = (errors: Record<string, string>) =>
 export default defineManfrodTool({
   keepSecretPlaceholders: true,
   description:
-    "Propose a new recurring job or long-running task by posting an interactive Slack card with Stwórz / Edytuj / Anuluj buttons (or updating the pending card in this thread). Always use this in live Slack conversations before creating a recurring job or task: nothing runs until the requester (or an admin) confirms on the card or explicitly in chat. Keep simple one-off reminders on set-reminder instead.",
+    "Propose a new recurring job or long-running task by showing an interactive Slack card with Stwórz / Edytuj / Anuluj buttons (or updating the pending one in this thread). In a channel only the person who asked sees the card. Always use this in live Slack conversations before creating a recurring job or task: nothing runs until that person, and nobody else, confirms on the card or explicitly in chat. Keep simple one-off reminders on set-reminder instead.",
   inputSchema: z.object({
     kind: z
       .enum(PROPOSAL_KINDS)
@@ -89,9 +90,10 @@ export default defineManfrodTool({
     if (ctx.kind === SELF_REVIEW_KIND) return "Self-review can't propose jobs.";
     const thread = await conversationThread(ctx, runtime);
     if (thread.kind !== "thread") return "propose-job can only be used in an interactive Slack conversation thread.";
+    const note = privateNote(thread.channelId);
     const { kind, ...draft } = input;
     const foreign = foreignFields(kind, draft);
-    if (foreign.length > 0) return `Fields do not match kind '${kind}': ${foreign.join(", ")}.`;
+    if (foreign.length > 0) return `Fields do not match kind '${kind}': ${foreign.join(", ")}.${note}`;
     const result = await proposeJob({
       ownerUserId: ctx.userId,
       channelId: thread.channelId,
@@ -100,8 +102,8 @@ export default defineManfrodTool({
       draft,
     });
     if (!result.ok) {
-      return `Could not propose job: ${result.errors ? formatErrors(result.errors) : (result.error ?? "unknown error")}`;
+      return `Could not propose job: ${result.errors ? formatErrors(result.errors) : (result.error ?? "unknown error")}${note}`;
     }
-    return `${result.replaced ? "Updated the pending proposal card" : "Posted the proposal card"} (${result.proposal.id}) in this thread. Do not repeat all its fields in text; tell the person in one short sentence to review and click Stwórz / Edytuj / Anuluj or reply here with changes.`;
+    return `${result.replaced ? "Updated the pending proposal and showed its card" : "Showed the proposal card"} (${result.proposal.id}) in this thread. Do not repeat its fields; tell the person in one short sentence to review the card and click Stwórz / Edytuj / Anuluj or reply here with changes.${note}`;
   },
 });

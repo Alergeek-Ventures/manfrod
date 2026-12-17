@@ -80,7 +80,7 @@ export async function buildSystemPrompt(
       languageInstructions(channel),
       secretsPrompt(userId),
       tasksPrompt(sessionKey),
-      jobRecordsPrompt(sessionKey, recurringReminderId).catch(() => ""),
+      jobRecordsPrompt(sessionKey, recurringReminderId, userId).catch(() => ""),
       pendingProposalPrompt(sessionKey, userId).catch(() => ""),
       threadDmsPrompt(sessionKey).catch(() => ""),
       dm ? receivedDmsPrompt(channel, threadTs).catch(() => "") : "",

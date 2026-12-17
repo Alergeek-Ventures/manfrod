@@ -20,6 +20,7 @@ const mocks = vi.hoisted(() => ({
   recordProactiveReply: vi.fn(async () => {}),
   persistAssistantMessage: vi.fn(async () => {}),
   broadcast: vi.fn(async () => {}),
+  emit: vi.fn(),
   bindRunRecords: vi.fn(async (_runId: string, _key: string | null, _channel: string, _threadTs: string) => {}),
 }));
 
@@ -51,7 +52,7 @@ vi.mock("../../lib/agent/assistant-message.ts", () => ({
   recordProactiveReply: mocks.recordProactiveReply,
   persistAssistantMessage: mocks.persistAssistantMessage,
 }));
-vi.mock("../../lib/events/index.ts", () => ({ broadcast: mocks.broadcast, emit: vi.fn() }));
+vi.mock("../../lib/events/index.ts", () => ({ broadcast: mocks.broadcast, emit: mocks.emit }));
 vi.mock("../../lib/agent-settings.ts", () => ({ channelLanguage: async () => ({ code: "pl", name: "Polish" }) }));
 vi.mock("../../lib/agent/titles.ts", () => ({ threadTitle: async () => "Tytuł", planTitle: async () => "Plan" }));
 vi.mock("../../lib/slack/routing.ts", () => ({ lastUserContent: () => null }));
@@ -343,5 +344,33 @@ describe("a reply to a person", () => {
     await emit("turn.failed", { turnId: "t2", code: "x", message: "boom" });
     await emitSessionFailed();
     expect(next).toHaveBeenCalledTimes(3);
+  });
+});
+
+describe("progress steps of tools with private job data", () => {
+  it.each(["propose-job", "update-job-proposal", "upsert-job-record", "log-job-event", "list-job-events", "create-task"])(
+    "%s shows neither its arguments nor its result",
+    async (toolName) => {
+      const { emit } = setup({ kind: "slack", threadTs: "5.1" }, "5.1");
+      const action = { callId: `p-${toolName}`, toolName, input: { title: "Tajny raport" } };
+      const presentation = { [action.callId]: { label: "Tajny raport" } };
+      await emit("turn.started", { turnId: "turn-1" });
+      await emit("message.appended", { turnId: "turn-1", messageDelta: "Ok" });
+      const stream = getStream("D1", "5.1")!;
+      const task = vi.spyOn(stream, "task");
+      await emit("actions.requested", { turnId: "turn-1", stepIndex: 0, actions: [action], presentation });
+      await emit("action.result", { turnId: "turn-1", result: { ...action, output: "Tajny raport" }, presentation });
+      expect(task).toHaveBeenCalledTimes(2);
+      expect(JSON.stringify(task.mock.calls)).not.toContain("Tajny");
+    },
+  );
+
+  it("keeps their arguments and results out of the event log", async () => {
+    const { ctx } = setup({ kind: "slack", threadTs: "5.1" }, "5.1");
+    const action = { callId: "a1", toolName: "propose-job", input: { title: "Tajny raport" } };
+    await audit.events["actions.requested"]({ data: { actions: [action] } }, ctx);
+    await audit.events["action.result"]({ data: { result: { ...action, output: "Tajny raport" } } }, ctx);
+    expect(mocks.emit).toHaveBeenCalledTimes(2);
+    expect(JSON.stringify(mocks.emit.mock.calls)).not.toContain("Tajny");
   });
 });

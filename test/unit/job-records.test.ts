@@ -188,13 +188,15 @@ beforeEach(() => {
 });
 
 describe("job records access control and lookup", () => {
-  it("allows owner and admin, and refuses other users naming the owner", async () => {
+  it("allows only the owner and tells others, admins included, the same as for a missing job", async () => {
     expect((await findJob("franek", { reminderId: JOB_ID, sessionKey: null })).ok).toBe(true);
-    expect((await findJob("admin", { name: "ai_usage", reminderId: null, sessionKey: null })).ok).toBe(true);
-
-    const denied = await findJob("natalia", { name: "ai_usage", reminderId: null, sessionKey: null });
-    expect(denied.ok).toBe(false);
-    if (!denied.ok) expect(denied.error).toContain("belongs to Franciszek Madej");
+    const missing = await findJob("franek", { name: "no_such_job", reminderId: null, sessionKey: null });
+    for (const user of ["natalia", "admin"]) {
+      const denied = await findJob(user, { name: "ai_usage", reminderId: null, sessionKey: null });
+      expect(denied).toEqual({ ok: false, error: expect.not.stringContaining("Franciszek") });
+      expect(!denied.ok && !missing.ok && denied.error.replace("ai_usage", "no_such_job") === missing.error).toBe(true);
+      expect((await findJob(user, { reminderId: JOB_ID, sessionKey: "D1:100.1" })).ok).toBe(false);
+    }
   });
 
   it("resolves the current job from proactive_threads when reminderId is not passed", async () => {
@@ -221,7 +223,7 @@ describe("job records tools", () => {
     expect(saved).toContain("victoria");
 
     const denied = await upsertTool.execute({ reminder_name: "ai_usage", record_key: "victoria", status: "done" }, ctx("natalia"));
-    expect(denied).toContain("belongs to Franciszek Madej");
+    expect(denied).toContain("has no recurring job");
 
     state.deletedIds = [{ id: "rec-1" }];
     const removed = await upsertTool.execute({ record_key: "victoria", delete: true }, ctx("franek", { recurringReminderId: JOB_ID }));
@@ -240,15 +242,15 @@ describe("job records tools", () => {
     expect(logged).toContain("Logged 'asked' for victoria in 'ai_usage'");
 
     const deniedLog = await logTool.execute({ reminder_name: "ai_usage", kind: "asked", summary: "Sneaky" }, ctx("natalia"));
-    expect(deniedLog).toContain("belongs to Franciszek Madej");
+    expect(deniedLog).toContain("has no recurring job");
 
     state.counts = [{ kind: "asked", total: 1 }];
-    const listed = await listTool.execute({ record_key: "victoria" }, ctx("admin", { recurringReminderId: JOB_ID }));
+    const listed = await listTool.execute({ record_key: "victoria" }, ctx("franek", { recurringReminderId: JOB_ID }));
     expect(listed).toContain("Events for 'ai_usage', victoria: 1 in total (asked: 1)");
     expect(listed).toContain("Asked about Claude usage");
 
     const deniedList = await listTool.execute({ reminder_name: "ai_usage" }, ctx("natalia"));
-    expect(deniedList).toContain("belongs to Franciszek Madej");
+    expect(deniedList).toContain("has no recurring job");
   });
 });
 
@@ -278,15 +280,27 @@ describe("jobRecordsPrompt", () => {
       },
     ];
 
-    const prompt = await jobRecordsPrompt("D1:100.1", null);
+    const prompt = await jobRecordsPrompt("D1:100.1", null, "franek");
     expect(prompt).toContain("[Job state records]");
     expect(prompt).toContain("ai_usage");
     expect(prompt).toContain("victoria");
     expect(prompt).toContain("Reported 65%");
   });
 
+  it("shows records only to the owner and marks them private in a channel", async () => {
+    expect(await jobRecordsPrompt("D1:100.1", JOB_ID, "admin")).toBe("");
+    expect(await jobRecordsPrompt("C1:100.1", null, "natalia")).toBe("");
+    expect(await jobRecordsPrompt("C1:100.1", null, "franek")).toContain("don't repeat or hint");
+    expect(await jobRecordsPrompt("D1:100.1", null, "franek")).not.toContain("don't repeat or hint");
+    expect(await listTool.execute({}, ctx("franek", { channelId: "C1" }))).toContain("don't repeat or hint");
+    for (const tool of [upsertTool, logTool, listTool]) {
+      const input = { reminder_name: "ai_usage", record_key: "victoria", kind: "asked", summary: "x" };
+      expect(await tool.execute(input, ctx("admin"))).toContain("has no recurring job");
+    }
+  });
+
   it("returns empty string outside recurring job threads", async () => {
     state.proactiveThreadKey = null;
-    expect(await jobRecordsPrompt("C1:999.1", null)).toBe("");
+    expect(await jobRecordsPrompt("C1:999.1", null, "franek")).toBe("");
   });
 });

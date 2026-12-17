@@ -42,7 +42,7 @@ run a job every hour to check whether it is time yet.
 
 ## Setting one up
 
-In a live Slack conversation, do **not** call `create-recurring-reminder` directly. First align on what is unclear (goal, success criterion, schedule, who may be contacted, budget/limits), then call `propose-job` with `kind: "recurring"` to post the interactive card (`Stwórz` / `Edytuj` / `Anuluj`). If the user asks for changes in chat, call `update-job-proposal` with `action: "update"` (updates the same card in place); if they explicitly confirm in chat, call `action: "confirm"`.
+In a live Slack conversation, do **not** call `create-recurring-reminder` directly. First align on what is unclear (goal, success criterion, schedule, who may be contacted, budget/limits), then call `propose-job` with `kind: "recurring"` to post the interactive card (`Stwórz` / `Edytuj` / `Anuluj`). If the user asks for changes in chat, call `update-job-proposal` with `action: "update"`; if they explicitly confirm in chat, call `action: "confirm"`. In a channel only that person sees the card, so never repeat its contents in the thread; the confirmation after creation is posted for everyone by itself.
 
 - `name` — short unique slug (e.g. `morning_brief`, `monday_report`).
 - `cron` — standard 5-field cron (`minute hour day-of-month month
@@ -89,9 +89,9 @@ guessing:
   the run may post publicly, so leave out pay, health, personal remarks and
   anything said privately that the task doesn't need.
 
-Before creating one that posts in channels or messages other people, tell
-the user in two or three lines what it will send, where, and how it follows
-up, so they can correct it.
+When it posts in channels or messages other people, make the proposal say
+what it will send, where, and how it follows up, so the user can correct it
+on the card.
 
 ## Listing / checking
 

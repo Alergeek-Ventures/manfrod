@@ -24,6 +24,7 @@ const mocks = vi.hoisted(() => ({
       ? { ok: false as const, error: "channel_not_found" }
       : { ok: true as const, id: /^[CGD]/.test(id) ? id : "C_RESOLVED" },
   ),
+  respond: vi.fn(async (_url: string, _body: Record<string, unknown>) => true),
   fetchUserName: vi.fn(async (id: string) => (id === "U_EXT" ? "External Person" : null)),
   insertRecurringReminder: vi.fn(async (_tx: unknown, userId: string, attrs: Record<string, unknown>) => ({
     id: "00000000-0000-4000-8000-000000000101",
@@ -92,16 +93,17 @@ const dbMock = vi.hoisted(() => {
     }),
     update: () => ({
       set: (patch: Record<string, unknown>) => ({
-        where: (where: unknown) => ({
-          returning: async () => {
+        where: (where: unknown) => {
+          const run = async () => {
             const hook = state.beforeWrite;
             state.beforeWrite = null;
             if (hook) for (const row of state.proposals.values()) hook(row);
             const rows = matcher.rows(where);
             for (const row of rows) Object.assign(row, patch);
             return rows.map((row) => ({ ...row }));
-          },
-        }),
+          };
+          return { returning: run, then: (done: (rows: unknown) => void, fail: (error: unknown) => void) => run().then(done, fail) };
+        },
       }),
     }),
     transaction: async <T>(fn: (tx: unknown) => Promise<T>): Promise<T> => fn(executor),
@@ -132,6 +134,7 @@ vi.mock("../../lib/accounts.ts", async (importOriginal) => {
 });
 vi.mock("../../lib/slack/api.ts", () => ({
   post: mocks.slackPost,
+  respond: mocks.respond,
   resolveChannel: mocks.resolveChannel,
   fetchUserName: mocks.fetchUserName,
 }));
@@ -159,6 +162,7 @@ vi.mock("../../lib/tasks/index.ts", async (importOriginal) => {
     scheduleFirstCheck: mocks.scheduleFirstCheck,
   };
 });
+vi.mock("../../lib/agent-settings.ts", () => ({ channelLanguage: async () => ({ code: "pl", name: "Polish" }) }));
 vi.mock("../../lib/memory/access.ts", () => ({ resolveAccess: mocks.resolveAccess }));
 vi.mock("../../lib/secrets.ts", () => ({
   runWithSecrets: (_use: unknown, input: unknown, run: (resolved: unknown) => Promise<unknown>) => run(input),
@@ -166,7 +170,6 @@ vi.mock("../../lib/secrets.ts", () => ({
 vi.mock("../../lib/config.ts", () => ({ config: { slackSigningSecret: "test-secret" } }));
 
 const {
-  canEditProposal,
   cancelJobProposal,
   confirmJobProposal,
   cronProblem,
@@ -183,6 +186,7 @@ const {
   readProposalSubmission,
   updateJobProposal,
 } = await import("../../lib/tasks/job-proposals.ts");
+const { proposalAnnouncement } = await import("../../lib/tasks/job-proposal-card.ts");
 const { interceptInteractivity } = await import("../../lib/slack/interactivity.ts");
 
 type Tool = { execute: (input: unknown, ctx: unknown) => Promise<string> };
@@ -227,7 +231,7 @@ const makeProposal = (overrides: Partial<Proposal> = {}): Proposal =>
     kind: "recurring",
     status: "pending",
     ownerUserId: "franek",
-    channelId: "C1",
+    channelId: "D1",
     threadTs: "100.1",
     messageTs: "200.1",
     draft: recurringDraft(),
@@ -240,14 +244,14 @@ const makeProposal = (overrides: Partial<Proposal> = {}): Proposal =>
     ...overrides,
   }) as Proposal;
 
-const toolCtx = (userId: string, kind = "slack") => ({
+const toolCtx = (userId: string, kind = "slack", channelId = "C1") => ({
   toolName: "propose-job",
   session: {
     id: "s1",
     auth: {
       current: {
         principalId: userId,
-        attributes: { userId, kind, readableLevels: ["internal"], writeAccess: ["internal"], channelId: "C1", threadTs: "100.1" },
+        attributes: { userId, kind, readableLevels: ["internal"], writeAccess: ["internal"], channelId, threadTs: "100.1" },
       },
       initiator: null,
     },
@@ -267,6 +271,17 @@ function signedSlackRequest(payload: Record<string, unknown>) {
     }),
   };
 }
+
+const click = (actionId: string, value: string, slackUser = "U_FRANEK", channel = "C1") => ({
+  user: { id: slackUser },
+  channel: { id: channel },
+  container: { thread_ts: "100.1", is_ephemeral: !channel.startsWith("D") },
+  trigger_id: "trig-1",
+  response_url: "https://hooks.slack.com/actions/1",
+  actions: [{ action_id: actionId, value }],
+});
+
+const posts = (endpoint: string) => mocks.slackPost.mock.calls.filter(([name]) => name === endpoint).map(([, body]) => body!);
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -392,7 +407,7 @@ describe("proposal card & modal rendering and validation", () => {
       { user: { id: "U_FRANEK" }, view: { private_metadata: JSON.stringify({ proposalId: proposal.id, kind: "recurring" }) } },
       { proposalId: proposal.id, changes: { title: "Updated Title" } },
     );
-    expect(mocks.slackPost).toHaveBeenCalledWith("chat.update", expect.objectContaining({ channel: "C1", ts: "200.1" }));
+    expect(mocks.slackPost).toHaveBeenCalledWith("chat.update", expect.objectContaining({ channel: "D1", ts: "200.1" }));
     expect((state.proposals.get(proposal.id)?.draft as Record<string, unknown>).title).toBe("Updated Title");
 
     mocks.slackPost.mockClear();
@@ -407,7 +422,7 @@ describe("proposal card & modal rendering and validation", () => {
     expect(mocks.slackPost).toHaveBeenCalledWith(
       "chat.postEphemeral",
       expect.objectContaining({
-        channel: "C1",
+        channel: "D1",
         thread_ts: "100.1",
         user: "U_FRANEK",
         text: expect.stringContaining("taken_slug"),
@@ -417,27 +432,16 @@ describe("proposal card & modal rendering and validation", () => {
 });
 
 describe("proposal permissions, confirmation idempotency, and lifecycle", () => {
-  it("allows owner and admin, refuses others on confirm, edit, and cancel with ephemeral message", async () => {
+  it.each(["U_NATALIA", "U_ADMIN"])("refuses clicks of %s, who is not the owner, without any details", async (slackUser) => {
     const proposal = makeProposal();
     state.proposals.set(proposal.id, proposal as unknown as Record<string, unknown>);
-
-    expect(canEditProposal(proposal, state.users.get("franek"))).toBe(true);
-    expect(canEditProposal(proposal, state.users.get("admin"))).toBe(true);
-    expect(canEditProposal(proposal, state.users.get("natalia"))).toBe(false);
-
     for (const actionId of [JOB_PROPOSAL_CONFIRM_ACTION_ID, JOB_PROPOSAL_EDIT_ACTION_ID, JOB_PROPOSAL_CANCEL_ACTION_ID]) {
-      mocks.slackPost.mockClear();
-      await handleProposalAction({
-        user: { id: "U_NATALIA" },
-        channel: { id: "C1" },
-        message: { ts: "200.1", thread_ts: "100.1" },
-        trigger_id: "trig-1",
-        actions: [{ action_id: actionId, value: proposal.id }],
-      });
-      expect(mocks.slackPost).toHaveBeenCalledWith("chat.postEphemeral", expect.objectContaining({ channel: "C1", user: "U_NATALIA" }));
+      await handleProposalAction(click(actionId, `${proposal.id}:0`, slackUser));
     }
-    expect(mocks.insertRecurringReminder).not.toHaveBeenCalled();
-    expect(mocks.slackPost).not.toHaveBeenCalledWith("views.open", expect.anything());
+    expect(mocks.slackPost.mock.calls.map(([endpoint]) => endpoint)).toEqual(Array(3).fill("chat.postEphemeral"));
+    expect(JSON.stringify(mocks.slackPost.mock.calls)).not.toContain("Weekly AI");
+    expect(mocks.respond).not.toHaveBeenCalled();
+    expect(state.proposals.get(proposal.id)?.status).toBe("pending");
   });
 
   it("confirms recurring proposal idempotently, seeds initial_records, schedules, and updates card", async () => {
@@ -454,7 +458,7 @@ describe("proposal permissions, confirmation idempotency, and lifecycle", () => 
     );
     expect(mocks.announceReminderCreated).toHaveBeenCalledOnce();
     expect(mocks.scheduleReminder).toHaveBeenCalledOnce();
-    expect(mocks.slackPost).toHaveBeenCalledWith("chat.update", expect.objectContaining({ channel: "C1", ts: "200.1" }));
+    expect(mocks.slackPost).toHaveBeenCalledWith("chat.update", expect.objectContaining({ channel: "D1", ts: "200.1" }));
 
     const second = await confirmJobProposal(proposal.id, "franek");
     expect(second.ok).toBe(false);
@@ -471,7 +475,7 @@ describe("proposal permissions, confirmation idempotency, and lifecycle", () => 
     expect(stale.ok).toBe(false);
     if (!stale.ok) {
       expect(stale.reason).toBe("stale");
-      expect(stale.error).toContain("zmieniona");
+      expect(stale.error).toContain("zmieniła się");
     }
     expect(mocks.insertRecurringReminder).not.toHaveBeenCalled();
 
@@ -497,7 +501,7 @@ describe("proposal permissions, confirmation idempotency, and lifecycle", () => 
     state.beforeWrite = (row) => Object.assign(row, { revision: 1 });
     const result = await proposeJob({
       ownerUserId: "franek",
-      channelId: "C1",
+      channelId: "D1",
       threadTs: "100.1",
       kind: "recurring",
       draft: { ...recurringDraft(), title: "Replacement" },
@@ -522,7 +526,7 @@ describe("proposal permissions, confirmation idempotency, and lifecycle", () => 
     const proposal = makeProposal({ kind: "task", draft: taskDraft() });
     state.proposals.set(proposal.id, proposal as unknown as Record<string, unknown>);
 
-    const res = await confirmJobProposal(proposal.id, "admin");
+    const res = await confirmJobProposal(proposal.id, "franek");
     expect(res.ok).toBe(true);
     expect(mocks.insertTask).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ maxChecks: 5, checkEveryMinutes: 120 }));
     expect(mocks.scheduleFirstCheck).toHaveBeenCalledOnce();
@@ -534,7 +538,7 @@ describe("proposal permissions, confirmation idempotency, and lifecycle", () => 
 
     const cancelled = await cancelJobProposal(proposal.id, "franek");
     expect(cancelled.ok).toBe(true);
-    expect(mocks.slackPost).toHaveBeenCalledWith("chat.update", expect.objectContaining({ channel: "C1", ts: "200.1" }));
+    expect(mocks.slackPost).toHaveBeenCalledWith("chat.update", expect.objectContaining({ channel: "D1", ts: "200.1" }));
   });
 });
 
@@ -581,7 +585,7 @@ describe("propose-job, update-job-proposal tools, access refusals, and prompt in
   });
 
   it("does not overwrite another user's pending proposal when an admin calls propose-job", async () => {
-    const existing = makeProposal({ ownerUserId: "franek" });
+    const existing = makeProposal({ ownerUserId: "franek", channelId: "C1" });
     state.proposals.set(existing.id, existing as unknown as Record<string, unknown>);
 
     const adminProposal = await proposeJob({
@@ -596,63 +600,135 @@ describe("propose-job, update-job-proposal tools, access refusals, and prompt in
       expect(adminProposal.replaced).toBe(false);
       expect(adminProposal.proposal.ownerUserId).toBe("admin");
     }
-    expect(mocks.slackPost).toHaveBeenCalledWith("chat.postMessage", expect.objectContaining({ channel: "C1" }));
+    expect(mocks.slackPost).toHaveBeenCalledWith("chat.postEphemeral", expect.objectContaining({ channel: "C1" }));
   });
 
-  it("posts card, updates existing pending card in place, refuses self-review, and injects prompt", async () => {
+  it("shows the card in a DM as one message, updates it in place and refuses self-review", async () => {
     expect(await proposeTool.execute({ kind: "recurring", ...recurringDraft() }, toolCtx("franek", SELF_REVIEW_KIND))).toContain(
       "Self-review",
     );
     expect(await updateProposalTool.execute({ action: "cancel" }, toolCtx("franek", SELF_REVIEW_KIND))).toContain("Self-review");
 
-    const posted = await proposeTool.execute({ kind: "recurring", ...recurringDraft() }, toolCtx("franek"));
-    expect(posted).toContain("Posted the proposal card");
-    expect(mocks.slackPost).toHaveBeenCalledWith("chat.postMessage", expect.objectContaining({ channel: "C1", thread_ts: "100.1" }));
+    const dm = toolCtx("franek", "slack", "D1");
+    const result = await proposeTool.execute({ kind: "recurring", ...recurringDraft() }, dm);
+    expect(result).not.toContain("Other people read this channel");
+    expect(posts("chat.postMessage")).toEqual([expect.objectContaining({ channel: "D1", thread_ts: "100.1" })]);
+    expect(state.proposals.get(PROPOSAL_ID)?.messageTs).toBe("200.1");
 
-    const prompt = await pendingProposalPrompt("C1:100.1", "franek");
-    expect(prompt).toContain("[Pending job proposals in this thread]");
-    expect(prompt).toContain("Weekly AI usage report");
-
-    mocks.slackPost.mockClear();
-    const updated = await updateProposalTool.execute({ action: "update", cron: "0 10 * * 1" }, toolCtx("franek"));
-    expect(updated).toContain("Updated proposal");
-    expect(mocks.slackPost).toHaveBeenCalledWith("chat.update", expect.objectContaining({ channel: "C1", ts: "200.1" }));
-
-    const deniedEdit = await updateJobProposal(PROPOSAL_ID, "natalia", { title: "Hijacked" });
-    expect(deniedEdit.ok).toBe(false);
-    if (!deniedEdit.ok) expect(deniedEdit.reason).toBe("forbidden");
+    await updateProposalTool.execute({ action: "update", cron: "0 10 * * 1" }, dm);
+    expect(posts("chat.update")).toEqual([expect.objectContaining({ channel: "D1", ts: "200.1" })]);
+    expect(posts("chat.postEphemeral")).toHaveLength(0);
   });
 
-  it("acts only on the person's own proposal unless proposal_id names another one", async () => {
-    const other = makeProposal();
-    const own = makeProposal({
-      id: "00000000-0000-4000-8000-000000000002",
-      ownerUserId: "admin",
-      messageTs: "201.1",
-      draft: { ...recurringDraft(), name: "admin_job", title: "Admin job" },
-    });
-    state.proposals.set(other.id, other as unknown as Record<string, unknown>);
+  it("shows the card in a channel only to the owner, again after each edit, and never relies on its ts", async () => {
+    const result = await proposeTool.execute({ kind: "recurring", ...recurringDraft() }, toolCtx("franek"));
+    expect(result).toContain("Other people read this channel");
+    const first = posts("chat.postEphemeral");
+    expect(first).toEqual([expect.objectContaining({ channel: "C1", thread_ts: "100.1", user: "U_FRANEK" })]);
+    expect(JSON.stringify(first[0].blocks)).toContain(`${PROPOSAL_ID}:0`);
+    expect(state.proposals.get(PROPOSAL_ID)?.messageTs).toBeNull();
 
-    expect(await updateProposalTool.execute({ action: "confirm" }, toolCtx("admin"))).toContain("no pending job proposal of their own");
-    expect(state.proposals.get(other.id)?.status).toBe("pending");
+    expect(await updateProposalTool.execute({ action: "update", title: "From chat" }, toolCtx("franek"))).not.toContain("From chat");
+    await handleProposalSubmission({ user: { id: "U_FRANEK" } }, { proposalId: PROPOSAL_ID, changes: { title: "From modal" } });
+    await updateProposalTool.execute({ action: "show" }, toolCtx("franek"));
+    const cards = posts("chat.postEphemeral").map((body) => JSON.stringify(body.blocks));
+    expect(cards).toHaveLength(4);
+    expect(cards[1]).toContain("From chat");
+    expect(cards[2]).toContain(`${PROPOSAL_ID}:2`);
+    expect(cards[3]).toContain("From modal");
+    expect(posts("chat.postMessage")).toHaveLength(0);
+    expect(posts("chat.update")).toHaveLength(0);
+  });
 
-    state.proposals.set(own.id, own as unknown as Record<string, unknown>);
-    const prompt = await pendingProposalPrompt("C1:100.1", "admin");
-    expect(prompt).toContain(`${other.id}, owner: Franciszek Madej`);
-    expect(prompt).toContain(`${own.id}, owner: the person writing to you now`);
+  it("drops the proposal when the card could not be shown", async () => {
+    mocks.slackPost.mockResolvedValueOnce({ ok: false, error: "user_not_in_channel" } as never);
+    expect(await proposeTool.execute({ kind: "recurring", ...recurringDraft() }, toolCtx("franek"))).toContain("user_not_in_channel");
+    expect(state.proposals.get(PROPOSAL_ID)?.status).toBe("cancelled");
+  });
 
-    expect(await updateProposalTool.execute({ action: "confirm" }, toolCtx("admin"))).toContain(own.id);
-    expect(state.proposals.get(own.id)?.status).toBe("created");
-    expect(state.proposals.get(other.id)?.status).toBe("pending");
-
-    for (const action of ["update", "confirm", "cancel"]) {
-      const input = { action, proposal_id: other.id, ...(action === "update" ? { title: "Hijacked" } : {}) };
-      expect(await updateProposalTool.execute(input, toolCtx("natalia"))).toContain("Tylko autor propozycji albo admin");
+  it.each(["natalia", "admin"])("hides the proposal from %s in the tool and the prompt", async (userId) => {
+    state.proposals.set(PROPOSAL_ID, makeProposal({ channelId: "C1", messageTs: null }) as unknown as Record<string, unknown>);
+    expect(await pendingProposalPrompt("C1:100.1", userId)).toBe("");
+    for (const action of ["update", "confirm", "cancel", "show"]) {
+      const change = action === "update" ? { title: "Hijacked" } : {};
+      for (const target of [{}, { proposal_id: PROPOSAL_ID }]) {
+        const result = await updateProposalTool.execute({ action, ...target, ...change }, toolCtx(userId));
+        expect(result).toMatch(/no (such )?pending job proposal|Nie znaleziono tej propozycji/);
+        expect(result).not.toMatch(/Weekly|Franciszek/);
+      }
     }
-    expect(state.proposals.get(other.id)).toMatchObject({ status: "pending", draft: { title: "Weekly AI usage report" } });
+    expect(state.proposals.get(PROPOSAL_ID)).toMatchObject({ status: "pending", revision: 0 });
+    expect(mocks.slackPost).not.toHaveBeenCalled();
 
-    expect(await updateProposalTool.execute({ action: "confirm", proposal_id: other.id }, toolCtx("admin"))).toContain(other.id);
-    expect(state.proposals.get(other.id)?.status).toBe("created");
+    const own = await pendingProposalPrompt("C1:100.1", "franek");
+    expect(own).toContain("Weekly AI usage report");
+    expect(own).toContain("Other people read this channel");
+  });
+
+  it.each([JOB_PROPOSAL_CONFIRM_ACTION_ID, JOB_PROPOSAL_EDIT_ACTION_ID, JOB_PROPOSAL_CANCEL_ACTION_ID])(
+    "refuses a stale %s click and replaces the old card with the current one",
+    async (actionId) => {
+      state.proposals.set(
+        PROPOSAL_ID,
+        makeProposal({ channelId: "C1", messageTs: null, revision: 2 }) as unknown as Record<string, unknown>,
+      );
+      for (const value of [`${PROPOSAL_ID}:1`, PROPOSAL_ID]) {
+        mocks.respond.mockClear();
+        await handleProposalAction(click(actionId, value));
+        expect(mocks.respond).toHaveBeenCalledWith(
+          "https://hooks.slack.com/actions/1",
+          expect.objectContaining({ replace_original: true, blocks: expect.any(Array) }),
+        );
+        expect(JSON.stringify(mocks.respond.mock.calls)).toContain(`${PROPOSAL_ID}:2`);
+      }
+      expect(state.proposals.get(PROPOSAL_ID)?.status).toBe("pending");
+      expect(posts("views.open")).toHaveLength(0);
+      expect(posts("chat.postMessage")).toHaveLength(0);
+    },
+  );
+
+  it.each([
+    ["C1", "button"],
+    ["C1", "chat"],
+    ["D1", "button"],
+    ["D1", "chat"],
+  ])("posts one public confirmation in %s after a %s confirmation", async (channelId, way) => {
+    const messageTs = channelId === "D1" ? "200.1" : null;
+    state.proposals.set(PROPOSAL_ID, makeProposal({ channelId, messageTs }) as unknown as Record<string, unknown>);
+    const confirm = () =>
+      way === "button"
+        ? handleProposalAction(click(JOB_PROPOSAL_CONFIRM_ACTION_ID, `${PROPOSAL_ID}:0`, "U_FRANEK", channelId))
+        : updateProposalTool.execute({ action: "confirm", proposal_id: PROPOSAL_ID }, toolCtx("franek", "slack", channelId));
+    const result = await confirm();
+    await confirm();
+    if (way === "chat") expect(result).toContain("already posted");
+    const [announcement, ...more] = posts("chat.postMessage");
+    expect(more).toHaveLength(0);
+    expect(announcement).toMatchObject({ channel: channelId, thread_ts: "100.1" });
+    expect(announcement.text).toContain("Weekly AI usage report");
+    expect(announcement.text).toContain("poniedziałki o 9:00");
+    expect(announcement.text).toContain("Pierwsze uruchomienie");
+    expect(announcement.text).not.toMatch(/Collect weekly|Victoria|DM due developers/);
+    expect(mocks.insertRecurringReminder).toHaveBeenCalledOnce();
+    if (channelId === "C1" && way === "button") expect(JSON.stringify(mocks.respond.mock.calls[0])).toContain("Utworzono");
+  });
+
+  it("writes the confirmation in English for channels in other languages, without pings", () => {
+    const proposal = makeProposal({ draft: { ...recurringDraft(), title: "Report for <@UFRANEK1> <!channel>" } } as Partial<Proposal>);
+    const text = proposalAnnouncement(proposal, new Date("2026-12-21T08:00:00Z"), "en", new Map([["UFRANEK1", "Franciszek"]]));
+    expect(text).toContain("Recurring job set up: *Report for Franciszek @channel*");
+    expect(text).toContain("First run: ");
+  });
+
+  it("keeps the job when the public confirmation fails and lets the reply confirm it", async () => {
+    state.proposals.set(PROPOSAL_ID, makeProposal({ channelId: "C1", messageTs: null }) as unknown as Record<string, unknown>);
+    mocks.slackPost.mockResolvedValueOnce({ ok: false, error: "restricted_action" } as never);
+    const result = await updateProposalTool.execute({ action: "confirm" }, toolCtx("franek"));
+    expect(result).toContain("could not be posted");
+    expect(state.proposals.get(PROPOSAL_ID)?.status).toBe("created");
+    expect(await confirmJobProposal(PROPOSAL_ID, "franek")).toMatchObject({ ok: false, reason: "already_decided" });
+    expect(posts("chat.postMessage")).toHaveLength(1);
+    expect(mocks.insertRecurringReminder).toHaveBeenCalledOnce();
   });
 
   it.each(["trigger", "task"])("refuses to confirm in a %s run", async (kind) => {
@@ -663,7 +739,7 @@ describe("propose-job, update-job-proposal tools, access refusals, and prompt in
   });
 
   it("posts one card for parallel propose-job calls", async () => {
-    await Promise.all([1, 2].map(() => proposeTool.execute({ kind: "recurring", ...recurringDraft() }, toolCtx("franek"))));
+    await Promise.all([1, 2].map(() => proposeTool.execute({ kind: "recurring", ...recurringDraft() }, toolCtx("franek", "slack", "D1"))));
     expect(mocks.slackPost.mock.calls.filter(([endpoint]) => endpoint === "chat.postMessage")).toHaveLength(1);
     expect(state.proposals.size).toBe(1);
   });

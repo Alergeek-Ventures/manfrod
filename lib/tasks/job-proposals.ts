@@ -1,5 +1,6 @@
-import { and, asc, eq, isNull } from "drizzle-orm";
-import { getUser, getUserBySlackId, isAdmin, isUuid } from "../accounts.ts";
+import { and, eq, isNull } from "drizzle-orm";
+import { getUser, getUserBySlackId, isUuid } from "../accounts.ts";
+import { channelLanguage } from "../agent-settings.ts";
 import { db, tables } from "../db/index.ts";
 import type { JobProposal, User } from "../db/schema.ts";
 import { logger } from "../log.ts";
@@ -7,7 +8,7 @@ import { resolveAccess } from "../memory/access.ts";
 import { ValidationError } from "../memory/nodes.ts";
 import { announceReminderCreated, getRecurringReminderByName, insertRecurringReminder } from "../memory/reminders.ts";
 import { scheduleReminder } from "../schedulers.ts";
-import { fetchUserName, post, resolveChannel, type SlackBody } from "../slack/api.ts";
+import { fetchUserName, post, resolveChannel, respond, type SlackBody, type SlackResult } from "../slack/api.ts";
 import { isChannelMember } from "../slack/membership.ts";
 import { formatLocal } from "../time.ts";
 import { insertTask, scheduleFirstCheck } from "./index.ts";
@@ -17,6 +18,7 @@ import {
   JOB_PROPOSAL_EDIT_ACTION_ID,
   JOB_PROPOSAL_MODAL_CALLBACK_ID,
   mentionedIds,
+  proposalAnnouncement,
   proposalBlocks,
   proposalModal,
   proposalText,
@@ -41,6 +43,7 @@ import {
   type TaskDraft,
   type TypedDraft,
 } from "./job-proposal-draft.ts";
+import { isDirectMessage, privateNote } from "./job-privacy.ts";
 import { upsertJobRecord } from "./job-records.ts";
 
 export {
@@ -73,6 +76,13 @@ export {
 const { jobProposals } = tables;
 const log = logger("Tasks.JobProposals");
 const MAX_SAVE_ATTEMPTS = 3;
+const NOT_FOUND = { ok: false, reason: "not_found", error: "Nie znaleziono tej propozycji." } as const;
+const ALREADY_DECIDED = { ok: false, reason: "already_decided", error: "Ta propozycja została już rozpatrzona." } as const;
+const STALE = {
+  ok: false,
+  reason: "stale",
+  error: "Ta propozycja zmieniła się w międzyczasie. Sprawdź aktualną kartę i zdecyduj jeszcze raz.",
+} as const;
 
 export const PROPOSAL_ACTION_IDS: ReadonlySet<string> = new Set([
   JOB_PROPOSAL_CONFIRM_ACTION_ID,
@@ -82,32 +92,28 @@ export const PROPOSAL_ACTION_IDS: ReadonlySet<string> = new Set([
 
 const asProposal = (row: JobProposal): Proposal => row as unknown as Proposal;
 
-export const canEditProposal = (proposal: Pick<JobProposal, "ownerUserId">, actor: Pick<User, "id" | "role"> | null | undefined): boolean =>
-  Boolean(actor && (actor.id === proposal.ownerUserId || isAdmin(actor)));
-
-export async function getProposal(id: string): Promise<Proposal | null> {
-  if (!isUuid(id)) return null;
-  const [row] = await db.select().from(jobProposals).where(eq(jobProposals.id, id)).limit(1);
+export async function ownProposal(id: string, userId: string): Promise<Proposal | null> {
+  if (!isUuid(id) || !userId) return null;
+  const [row] = await db
+    .select()
+    .from(jobProposals)
+    .where(and(eq(jobProposals.id, id), eq(jobProposals.ownerUserId, userId)))
+    .limit(1);
   return row ? asProposal(row) : null;
-}
-
-const pendingInThread = (channelId: string, threadTs: string | null) =>
-  and(
-    eq(jobProposals.channelId, channelId),
-    threadTs ? eq(jobProposals.threadTs, threadTs) : isNull(jobProposals.threadTs),
-    eq(jobProposals.status, "pending"),
-  );
-
-export async function pendingProposalsInThread(channelId: string, threadTs: string | null): Promise<Proposal[]> {
-  const rows = await db.select().from(jobProposals).where(pendingInThread(channelId, threadTs)).orderBy(asc(jobProposals.insertedAt));
-  return rows.map(asProposal);
 }
 
 export async function ownPendingProposal(ownerUserId: string, channelId: string, threadTs: string | null): Promise<Proposal | null> {
   const [row] = await db
     .select()
     .from(jobProposals)
-    .where(and(pendingInThread(channelId, threadTs), eq(jobProposals.ownerUserId, ownerUserId)))
+    .where(
+      and(
+        eq(jobProposals.ownerUserId, ownerUserId),
+        eq(jobProposals.channelId, channelId),
+        threadTs ? eq(jobProposals.threadTs, threadTs) : isNull(jobProposals.threadTs),
+        eq(jobProposals.status, "pending"),
+      ),
+    )
     .limit(1);
   return row ? asProposal(row) : null;
 }
@@ -133,16 +139,58 @@ async function resolveMentionNames(proposal: Proposal): Promise<Map<string, stri
   return new Map(entries.filter((entry): entry is readonly [string, string] => entry !== null));
 }
 
-async function refreshCard(proposal: Proposal, firstRunAt?: Date | null): Promise<void> {
-  if (!proposal.messageTs) return;
+interface CardDelivery {
+  firstRunAt?: Date | null;
+  responseUrl?: string | null;
+}
+
+const inThread = (proposal: Proposal) => ({
+  channel: proposal.channelId,
+  ...(proposal.threadTs ? { thread_ts: proposal.threadTs } : {}),
+});
+
+async function cardContent(proposal: Proposal, firstRunAt?: Date | null) {
   const names = await resolveMentionNames(proposal);
-  const updated = await post("chat.update", {
-    channel: proposal.channelId,
-    ts: proposal.messageTs,
-    text: proposalText(proposal),
-    blocks: proposalBlocks(proposal, { names, firstRunAt }),
+  return { text: proposalText(proposal), blocks: proposalBlocks(proposal, { names, firstRunAt }) };
+}
+
+async function postEphemeralCard(proposal: Proposal): Promise<SlackResult> {
+  const owner = await getUser(proposal.ownerUserId);
+  if (!owner) return { ok: false, error: "user_not_found" };
+  return post("chat.postEphemeral", { ...inThread(proposal), user: owner.slackId, ...(await cardContent(proposal)) });
+}
+
+export async function showCard(proposal: Proposal, { firstRunAt, responseUrl }: CardDelivery = {}): Promise<boolean> {
+  if (isDirectMessage(proposal.channelId)) {
+    if (!proposal.messageTs) return false;
+    const content = await cardContent(proposal, firstRunAt);
+    return (await post("chat.update", { channel: proposal.channelId, ts: proposal.messageTs, ...content })).ok;
+  }
+  if (responseUrl) {
+    const content = await cardContent(proposal, firstRunAt);
+    if (await respond(responseUrl, { replace_original: true, ...content })) return true;
+  }
+  return proposal.status === "pending" ? (await postEphemeralCard(proposal)).ok : true;
+}
+
+async function refreshCard(proposal: Proposal, delivery: CardDelivery = {}): Promise<void> {
+  const shown = await showCard(proposal, delivery).catch((error) => {
+    log.error(`Tasks.JobProposals: card of ${proposal.id} failed: ${(error as Error).message}`);
+    return true;
   });
-  if (!updated.ok) log.warn(`Tasks.JobProposals: chat.update failed for ${proposal.id}: ${updated.error}`);
+  if (!shown) log.warn(`Tasks.JobProposals: card of ${proposal.id} was not refreshed`);
+}
+
+async function announceCreated(proposal: Proposal, firstRunAt: Date | null): Promise<boolean> {
+  try {
+    const [{ code }, names] = await Promise.all([channelLanguage(proposal.channelId), resolveMentionNames(proposal)]);
+    const sent = await post("chat.postMessage", { ...inThread(proposal), text: proposalAnnouncement(proposal, firstRunAt, code, names) });
+    if (!sent.ok) log.error(`Tasks.JobProposals: confirmation of ${proposal.id} failed: ${sent.error}`);
+    return sent.ok;
+  } catch (error) {
+    log.error(`Tasks.JobProposals: confirmation of ${proposal.id} failed: ${(error as Error).message}`);
+    return false;
+  }
 }
 
 async function checkChannelMembership(
@@ -212,7 +260,7 @@ export async function proposeJob(input: {
         await refreshCard(proposal);
         return { ok: true, proposal, replaced: true };
       }
-      if ((await getProposal(existing.id))?.status === "pending") break;
+      if ((await ownProposal(existing.id, input.ownerUserId))?.status === "pending") break;
       continue;
     }
     const [created] = await db
@@ -236,17 +284,15 @@ export async function proposeJob(input: {
 }
 
 async function postProposalCard(proposal: Proposal): Promise<ProposeJobResult> {
-  const names = await resolveMentionNames(proposal);
-  const sent = await post("chat.postMessage", {
-    channel: proposal.channelId,
-    ...(proposal.threadTs ? { thread_ts: proposal.threadTs } : {}),
-    text: proposalText(proposal),
-    blocks: proposalBlocks(proposal, { names }),
-  });
+  const direct = isDirectMessage(proposal.channelId);
+  const sent = direct
+    ? await post("chat.postMessage", { ...inThread(proposal), ...(await cardContent(proposal)) })
+    : await postEphemeralCard(proposal);
   if (!sent.ok) {
     await db.update(jobProposals).set({ status: "cancelled", updatedAt: new Date() }).where(eq(jobProposals.id, proposal.id));
     return { ok: false, error: sent.error };
   }
+  if (!direct) return { ok: true, proposal, replaced: false };
   const messageTs = sent.body.ts as string;
   const [saved] = await db
     .update(jobProposals)
@@ -260,7 +306,7 @@ async function postProposalCard(proposal: Proposal): Promise<ProposeJobResult> {
 
 export type UpdateProposalResult =
   | { ok: true; proposal: Proposal }
-  | { ok: false; reason: "not_found" | "forbidden" | "already_decided" | "stale" | "invalid"; error?: string; errors?: DraftErrors };
+  | { ok: false; reason: "not_found" | "already_decided" | "stale" | "invalid"; error?: string; errors?: DraftErrors };
 
 export async function updateJobProposal(proposalId: string, actorUserId: string, changes: DraftChanges): Promise<UpdateProposalResult> {
   for (let attempt = 0; attempt < MAX_SAVE_ATTEMPTS; attempt += 1) {
@@ -268,19 +314,13 @@ export async function updateJobProposal(proposalId: string, actorUserId: string,
     if (result.ok) await refreshCard(result.proposal);
     if (result.ok || result.reason !== "stale") return result;
   }
-  return { ok: false, reason: "stale", error: "Propozycja jest właśnie zmieniana przez kogoś innego, spróbuj ponownie za chwilę." };
+  return { ok: false, reason: "stale", error: "Ta propozycja jest właśnie zmieniana, spróbuj ponownie za chwilę." };
 }
 
 async function mergeChanges(proposalId: string, actorUserId: string, changes: DraftChanges): Promise<UpdateProposalResult> {
-  const proposal = await getProposal(proposalId);
-  if (!proposal) return { ok: false, reason: "not_found", error: "Nie znaleziono tej propozycji." };
-  const actor = await getUser(actorUserId);
-  if (!canEditProposal(proposal, actor)) {
-    return { ok: false, reason: "forbidden", error: "Tylko autor propozycji albo admin może ją edytować." };
-  }
-  if (proposal.status !== "pending") {
-    return { ok: false, reason: "already_decided", error: "Ta propozycja została już rozpatrzona." };
-  }
+  const proposal = await ownProposal(proposalId, actorUserId);
+  if (!proposal) return NOT_FOUND;
+  if (proposal.status !== "pending") return ALREADY_DECIDED;
   const foreign = foreignFields(proposal.kind, changes);
   if (foreign.length > 0) {
     return {
@@ -292,8 +332,8 @@ async function mergeChanges(proposalId: string, actorUserId: string, changes: Dr
   const defined = Object.fromEntries(Object.entries(changes).filter(([, value]) => value !== undefined));
   const parsed = parseDraft(proposal.kind, { ...proposal.draft, ...defined });
   if (!parsed.ok) return { ok: false, reason: "invalid", errors: parsed.errors };
-  const owner = await getUser(proposal.ownerUserId);
-  if (!owner) return { ok: false, reason: "not_found", error: "Nie znaleziono autora propozycji." };
+  const owner = await getUser(actorUserId);
+  if (!owner) return NOT_FOUND;
   const access = await validateDraftAccess(owner, parsed.kind, parsed.draft);
   if (!access.ok) return { ok: false, reason: "invalid", errors: access.errors };
   if (parsed.kind === "recurring") {
@@ -306,8 +346,8 @@ async function mergeChanges(proposalId: string, actorUserId: string, changes: Dr
 }
 
 export type ConfirmProposalResult =
-  | { ok: true; proposal: Proposal; entityId: string; firstRunAt: Date | null }
-  | { ok: false; reason: "not_found" | "forbidden" | "already_decided" | "stale" | "invalid"; error: string };
+  | { ok: true; proposal: Proposal; entityId: string; firstRunAt: Date | null; announced: boolean }
+  | { ok: false; reason: "not_found" | "already_decided" | "stale" | "invalid"; error: string };
 
 function formatValidationErrors(errors: DraftErrors): string {
   return Object.entries(errors)
@@ -315,22 +355,22 @@ function formatValidationErrors(errors: DraftErrors): string {
     .join("; ");
 }
 
-export async function confirmJobProposal(proposalId: string, actorUserId: string): Promise<ConfirmProposalResult> {
-  const proposal = await getProposal(proposalId);
-  if (!proposal) return { ok: false, reason: "not_found", error: "Nie znaleziono tej propozycji." };
-  const actor = await getUser(actorUserId);
-  if (!canEditProposal(proposal, actor)) {
-    return { ok: false, reason: "forbidden", error: "Tylko autor propozycji albo admin może ją zatwierdzić." };
-  }
-  if (proposal.status !== "pending") {
-    return {
-      ok: false,
-      reason: "already_decided",
-      error: proposal.status === "created" ? "Ta propozycja została już utworzona." : "Ta propozycja została już anulowana.",
-    };
-  }
-  const owner = await getUser(proposal.ownerUserId);
-  if (!owner) return { ok: false, reason: "not_found", error: "Nie znaleziono autora propozycji." };
+export interface Decision {
+  revision?: number;
+  responseUrl?: string | null;
+}
+
+export async function confirmJobProposal(
+  proposalId: string,
+  actorUserId: string,
+  { revision, responseUrl }: Decision = {},
+): Promise<ConfirmProposalResult> {
+  const proposal = await ownProposal(proposalId, actorUserId);
+  if (!proposal) return NOT_FOUND;
+  if (proposal.status !== "pending") return ALREADY_DECIDED;
+  if (revision !== undefined && revision !== proposal.revision) return STALE;
+  const owner = await getUser(actorUserId);
+  if (!owner) return NOT_FOUND;
   const parsed = parseDraft(proposal.kind, proposal.draft);
   if (!parsed.ok) return { ok: false, reason: "invalid", error: formatValidationErrors(parsed.errors) };
   const access = await validateDraftAccess(owner, parsed.kind, parsed.draft);
@@ -360,7 +400,7 @@ export async function confirmJobProposal(proposalId: string, actorUserId: string
     committed = await db.transaction(async (tx) => {
       const [claimed] = await tx
         .update(jobProposals)
-        .set({ status: "created", decidedByUserId: actor!.id, decidedAt: now, updatedAt: now })
+        .set({ status: "created", decidedByUserId: owner.id, decidedAt: now, updatedAt: now })
         .where(and(eq(jobProposals.id, proposalId), eq(jobProposals.status, "pending"), eq(jobProposals.revision, proposal.revision)))
         .returning();
       if (!claimed) return null;
@@ -412,17 +452,7 @@ export async function confirmJobProposal(proposalId: string, actorUserId: string
     throw error;
   }
 
-  if (!committed) {
-    const latest = await getProposal(proposalId);
-    if (latest && latest.status === "pending") {
-      return {
-        ok: false,
-        reason: "stale",
-        error: "Propozycja została przed chwilą zmieniona — sprawdź zaktualizowaną kartę i zatwierdź ponownie.",
-      };
-    }
-    return { ok: false, reason: "already_decided", error: "Ta propozycja została już rozpatrzona." };
-  }
+  if (!committed) return (await ownProposal(proposalId, actorUserId))?.status === "pending" ? STALE : ALREADY_DECIDED;
 
   const firstRunAt = committed.kind === "recurring" ? nextRun(parsed.draft as RecurringDraft) : committed.task.nextCheckAt;
   if (committed.kind === "recurring") announceReminderCreated(committed.reminder);
@@ -435,77 +465,85 @@ export async function confirmJobProposal(proposalId: string, actorUserId: string
     );
   }
 
-  await refreshCard(committed.proposal, firstRunAt);
-  return { ok: true, proposal: committed.proposal, entityId: committed.proposal.createdEntityId!, firstRunAt };
+  const announced = await announceCreated(committed.proposal, firstRunAt);
+  await refreshCard(committed.proposal, { firstRunAt, responseUrl });
+  return { ok: true, proposal: committed.proposal, entityId: committed.proposal.createdEntityId!, firstRunAt, announced };
 }
 
 export type CancelProposalResult =
-  { ok: true; proposal: Proposal } | { ok: false; reason: "not_found" | "forbidden" | "already_decided"; error: string };
+  { ok: true; proposal: Proposal } | { ok: false; reason: "not_found" | "already_decided" | "stale"; error: string };
 
-export async function cancelJobProposal(proposalId: string, actorUserId: string): Promise<CancelProposalResult> {
-  const proposal = await getProposal(proposalId);
-  if (!proposal) return { ok: false, reason: "not_found", error: "Nie znaleziono tej propozycji." };
-  const actor = await getUser(actorUserId);
-  if (!canEditProposal(proposal, actor)) {
-    return { ok: false, reason: "forbidden", error: "Tylko autor propozycji albo admin może ją anulować." };
-  }
-  if (proposal.status !== "pending") {
-    return { ok: false, reason: "already_decided", error: "Ta propozycja została już rozpatrzona." };
-  }
+export async function cancelJobProposal(
+  proposalId: string,
+  actorUserId: string,
+  { revision, responseUrl }: Decision = {},
+): Promise<CancelProposalResult> {
+  const proposal = await ownProposal(proposalId, actorUserId);
+  if (!proposal) return NOT_FOUND;
+  if (proposal.status !== "pending") return ALREADY_DECIDED;
+  if (revision !== undefined && revision !== proposal.revision) return STALE;
   const now = new Date();
   const [cancelled] = await db
     .update(jobProposals)
-    .set({ status: "cancelled", decidedByUserId: actor!.id, decidedAt: now, updatedAt: now })
-    .where(and(eq(jobProposals.id, proposalId), eq(jobProposals.status, "pending")))
+    .set({ status: "cancelled", decidedByUserId: actorUserId, decidedAt: now, updatedAt: now })
+    .where(
+      and(
+        eq(jobProposals.id, proposalId),
+        eq(jobProposals.status, "pending"),
+        revision === undefined ? undefined : eq(jobProposals.revision, revision),
+      ),
+    )
     .returning();
-  if (!cancelled) return { ok: false, reason: "already_decided", error: "Ta propozycja została już rozpatrzona." };
+  if (!cancelled) return (await ownProposal(proposalId, actorUserId))?.status === "pending" ? STALE : ALREADY_DECIDED;
   const next = asProposal(cancelled);
-  await refreshCard(next);
+  await refreshCard(next, { responseUrl });
   return { ok: true, proposal: next };
 }
 
-function ephemeral(payload: SlackBody, text: string) {
-  const channel = payload.channel?.id;
-  const user = payload.user?.id;
-  if (!channel || !user) return;
-  const threadTs = payload.message?.thread_ts ?? payload.container?.thread_ts;
-  return post("chat.postEphemeral", { channel, user, text, ...(threadTs ? { thread_ts: threadTs } : {}) });
+async function tell(slackUserId: string | undefined, place: { channelId?: string; threadTs?: string | null }, text: string): Promise<void> {
+  if (!slackUserId || !place.channelId) return;
+  await post("chat.postEphemeral", {
+    channel: place.channelId,
+    user: slackUserId,
+    text,
+    ...(place.threadTs ? { thread_ts: place.threadTs } : {}),
+  });
 }
 
 export async function handleProposalAction(payload: SlackBody): Promise<void> {
   const action = payload.actions?.[0] ?? {};
-  const actionId = String(action.action_id ?? "");
-  const proposalId = String(action.value ?? "");
-  const actor = await getUserBySlackId(payload.user?.id);
-  if (!actor) {
-    await ephemeral(payload, "Nie znam Twojego konta.");
-    return;
+  const [proposalId, shownRevision] = String(action.value ?? "").split(":");
+  const slackUserId: string | undefined = payload.user?.id;
+  const actor = await getUserBySlackId(slackUserId);
+  const proposal = actor && (await ownProposal(proposalId, actor.id));
+  if (!actor || !proposal) {
+    const threadTs = payload.message?.thread_ts ?? payload.container?.thread_ts;
+    return tell(slackUserId, { channelId: payload.channel?.id, threadTs }, NOT_FOUND.error);
   }
 
-  if (actionId === JOB_PROPOSAL_EDIT_ACTION_ID) {
-    const proposal = await getProposal(proposalId);
-    if (!proposal || proposal.status !== "pending") {
-      await ephemeral(payload, "Ta propozycja nie jest już aktywna.");
+  const revision = Number(shownRevision || NaN);
+  const responseUrl: string | null = payload.response_url ?? null;
+  const refuse = async (message: string) => {
+    await refreshCard((await ownProposal(proposalId, actor.id)) ?? proposal, { responseUrl });
+    await tell(slackUserId, proposal, message);
+  };
+  if (proposal.status !== "pending") return refuse(ALREADY_DECIDED.error);
+  if (revision !== proposal.revision) return refuse(STALE.error);
+
+  switch (action.action_id) {
+    case JOB_PROPOSAL_EDIT_ACTION_ID: {
+      const opened = await post("views.open", { trigger_id: payload.trigger_id, view: proposalModal(proposal) });
+      if (!opened.ok) log.error(`Tasks.JobProposals: views.open failed for ${proposal.id}: ${opened.error}`);
       return;
     }
-    if (!canEditProposal(proposal, actor)) {
-      await ephemeral(payload, "Tylko autor propozycji albo admin może ją edytować.");
-      return;
+    case JOB_PROPOSAL_CONFIRM_ACTION_ID: {
+      const result = await confirmJobProposal(proposalId, actor.id, { revision, responseUrl });
+      return result.ok ? undefined : refuse(result.error);
     }
-    const opened = await post("views.open", { trigger_id: payload.trigger_id, view: proposalModal(proposal) });
-    if (!opened.ok) log.error(`Tasks.JobProposals: views.open failed for ${proposal.id}: ${opened.error}`);
-    return;
-  }
-
-  if (actionId === JOB_PROPOSAL_CONFIRM_ACTION_ID) {
-    const result = await confirmJobProposal(proposalId, actor.id);
-    if (!result.ok) await ephemeral(payload, result.error);
-    return;
-  }
-
-  if (actionId === JOB_PROPOSAL_CANCEL_ACTION_ID) {
-    const result = await cancelJobProposal(proposalId, actor.id);
-    if (!result.ok) await ephemeral(payload, result.error);
+    case JOB_PROPOSAL_CANCEL_ACTION_ID: {
+      const result = await cancelJobProposal(proposalId, actor.id, { revision, responseUrl });
+      return result.ok ? undefined : refuse(result.error);
+    }
   }
 }
 
@@ -513,57 +551,47 @@ export async function handleProposalSubmission(payload: SlackBody, submission: P
   const actor = await getUserBySlackId(payload.user?.id);
   if (!actor || Object.keys(submission.changes).length === 0) return;
   const result = await updateJobProposal(submission.proposalId, actor.id, submission.changes);
-  if (!result.ok) {
-    const message = result.error ?? formatValidationErrors(result.errors ?? {});
-    log.warn(`Tasks.JobProposals: modal submission failed for ${submission.proposalId}: ${message}`);
-    let fallback: { channelId?: string; threadTs?: string | null } = {};
-    try {
-      fallback = JSON.parse(payload.view?.private_metadata || "{}") as { channelId?: string; threadTs?: string | null };
-    } catch {
-      fallback = {};
-    }
-    const proposal = await getProposal(submission.proposalId);
-    const channel = proposal?.channelId ?? fallback.channelId;
-    const threadTs = proposal?.threadTs ?? fallback.threadTs ?? undefined;
-    if (channel) {
-      await post("chat.postEphemeral", {
-        channel,
-        user: actor.slackId,
-        text: `:warning: Nie udało się zapisać zmian: ${message}`,
-        ...(threadTs ? { thread_ts: threadTs } : {}),
-      });
-    }
+  if (result.ok) return;
+  const message = result.error ?? formatValidationErrors(result.errors ?? {});
+  log.warn(`Tasks.JobProposals: modal submission failed for ${submission.proposalId}: ${result.reason}`);
+  const place = (await ownProposal(submission.proposalId, actor.id)) ?? modalPlace(payload);
+  await tell(actor.slackId, place, `:warning: Nie udało się zapisać zmian: ${message}`);
+}
+
+function modalPlace(payload: SlackBody): { channelId?: string; threadTs?: string | null } {
+  try {
+    return JSON.parse(payload.view?.private_metadata || "{}") as { channelId?: string; threadTs?: string | null };
+  } catch {
+    return {};
   }
 }
 
-async function describePending(proposal: Proposal, userId: string): Promise<string> {
-  const { draft } = proposal;
-  const owner =
-    proposal.ownerUserId === userId ? "the person writing to you now" : ((await getUser(proposal.ownerUserId))?.name ?? "unknown");
-  const schedule =
-    proposal.kind === "recurring"
-      ? `name: ${proposal.draft.name}\ncron: ${proposal.draft.cron} (${proposal.draft.timezone})${proposal.draft.initial_records.length > 0 ? `\ninitial_records (${proposal.draft.initial_records.length}): ${proposal.draft.initial_records.map((record) => record.record_key).join(", ")}` : ""}`
-      : `check_every_minutes: ${proposal.draft.check_every_minutes}${proposal.draft.max_checks ? `, max_checks: ${proposal.draft.max_checks}` : ""}${proposal.draft.deadline ? `, deadline: ${formatLocal(new Date(proposal.draft.deadline))}` : ""}${proposal.draft.target_channel ? `\ntarget: ${proposal.draft.target_channel} (${proposal.draft.target_thread_ts})` : ""}`;
-  return `${proposal.kind === "recurring" ? "Recurring job" : "Long-running task"} proposal ${proposal.id}, owner: ${owner}
-- Title: ${draft.title}
-- Goal: ${draft.goal}
-- Success criteria: ${draft.success_criteria}
-- Schedule: ${schedule}
-- Budget / limits: ${draft.budget_summary}
-- People: ${draft.target_people.join(", ") || "(only the owner)"}
-- Results channel: ${draft.notify_channel ?? "(default)"}
-- Instructions: ${draft.instructions}`;
+function proposalSchedule(proposal: Proposal): string {
+  if (proposal.kind === "recurring") {
+    const { name, cron, timezone, initial_records } = proposal.draft;
+    const seeds = initial_records.map((record) => record.record_key).join(", ");
+    return `name: ${name}\ncron: ${cron} (${timezone})${seeds ? `\ninitial_records (${initial_records.length}): ${seeds}` : ""}`;
+  }
+  const { check_every_minutes, max_checks, deadline, target_channel, target_thread_ts } = proposal.draft;
+  return `check_every_minutes: ${check_every_minutes}${max_checks ? `, max_checks: ${max_checks}` : ""}${deadline ? `, deadline: ${formatLocal(new Date(deadline))}` : ""}${target_channel ? `\ntarget: ${target_channel} (${target_thread_ts})` : ""}`;
 }
 
 export async function pendingProposalPrompt(sessionKey: string | null, userId: string): Promise<string> {
   const [channelId, threadTs] = sessionKey?.split(":") ?? [];
   if (!channelId || !threadTs) return "";
-  const proposals = await pendingProposalsInThread(channelId, threadTs);
-  if (proposals.length === 0) return "";
-  return `[Pending job proposals in this thread]
-Each is unconfirmed and already shown as an interactive card in this thread (including any edits made in the Slack modal):
+  const proposal = await ownPendingProposal(userId, channelId, threadTs);
+  if (!proposal) return "";
+  const { draft } = proposal;
+  return `[Pending job proposal of the person writing to you now]
+An unconfirmed ${proposal.kind === "recurring" ? "recurring job" : "long-running task"} proposal (${proposal.id}), shown to them as an interactive card in this thread (including any edits they made in the Slack modal):
+- Title: ${draft.title}
+- Goal: ${draft.goal}
+- Success criteria: ${draft.success_criteria}
+- Schedule: ${proposalSchedule(proposal)}
+- Budget / limits: ${draft.budget_summary}
+- People: ${draft.target_people.join(", ") || "(only the owner)"}
+- Results channel: ${draft.notify_channel ?? "(default)"}
+- Instructions: ${draft.instructions}
 
-${(await Promise.all(proposals.map((proposal) => describePending(proposal, userId)))).join("\n\n")}
-
-If the person writing asks to change any field of their own proposal, call update-job-proposal with action "update" so the existing card updates in place. If they explicitly confirm in chat ("ok", "stwórz", "dawaj"), call it with action "confirm". If they want to drop it, call it with action "cancel". Without proposal_id it acts only on their own proposal. Pass proposal_id of someone else's proposal only when they clearly name that one; a bare "ok" never refers to it.`;
+If they ask to change any field, call update-job-proposal with action "update". If they explicitly confirm in chat ("ok", "stwórz", "dawaj"), call it with action "confirm". If they want to drop it, call it with action "cancel". If they can't see the card any more, call it with action "show".${privateNote(channelId)}`;
 }

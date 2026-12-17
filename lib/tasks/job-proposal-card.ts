@@ -144,7 +144,7 @@ function statusNote(proposal: Proposal, firstRunAt: Date | null | undefined): st
       : "";
     return `:white_check_mark: Utworzono${first}${proposal.createdEntityId ? ` (ID \`${proposal.createdEntityId}\`)` : ""}`;
   }
-  return "Nic jeszcze nie działa. Kliknij przycisk albo napisz mi w tym wątku, co zmienić. Decyduje osoba, która o to prosiła, albo admin.";
+  return "Nic jeszcze nie działa. Kliknij przycisk albo napisz mi w tym wątku, co zmienić. Tę propozycję możesz zobaczyć, zmienić i zatwierdzić tylko Ty.";
 }
 
 export const proposalText = (proposal: Proposal) => {
@@ -152,9 +152,27 @@ export const proposalText = (proposal: Proposal) => {
   return `${state}: ${withoutPings(proposal.draft.title, new Map())}`;
 };
 
+export function proposalAnnouncement(proposal: Proposal, firstRunAt: Date | null, language: string, names: Names = new Map()): string {
+  const title = withoutPings(proposal.draft.title, names);
+  const recurring = proposal.kind === "recurring";
+  if (language === "pl") {
+    const schedule =
+      proposal.kind === "recurring" ? (describeCron(proposal.draft.cron) ?? `\`${proposal.draft.cron}\``) : taskSchedule(proposal.draft);
+    const first = firstRunAt ? `\n${recurring ? "Pierwsze uruchomienie" : "Pierwsze sprawdzenie"}: ${formatLocal(firstRunAt)}` : "";
+    return `:white_check_mark: ${recurring ? "Ustawiono cykliczny job" : "Ustawiono zadanie"}: *${title}*\n${schedule}${first}`;
+  }
+  const first = firstRunAt ? `\nFirst ${recurring ? "run" : "check"}: ${formatLocal(firstRunAt)}` : "";
+  const schedule =
+    proposal.kind === "recurring"
+      ? `Schedule: \`${proposal.draft.cron}\` (${proposal.draft.timezone})`
+      : `Checked every ${proposal.draft.check_every_minutes} min on workdays`;
+  return `:white_check_mark: ${recurring ? "Recurring job set up" : "Task set up"}: *${title}*\n${schedule}${first}`;
+}
+
 export function proposalBlocks(proposal: Proposal, { names = new Map(), firstRunAt }: CardOptions = {}): SlackBody[] {
   const { draft } = proposal;
   const pending = proposal.status === "pending";
+  const shown = `${proposal.id}:${proposal.revision}`;
   const text = (value: string) => withoutPings(fromMarkdown(value), names);
   const seeds = proposal.kind === "recurring" ? proposal.draft.initial_records : [];
   return [
@@ -175,9 +193,9 @@ export function proposalBlocks(proposal: Proposal, { names = new Map(), firstRun
           {
             type: "actions",
             elements: [
-              button(JOB_PROPOSAL_CONFIRM_ACTION_ID, "Stwórz", proposal.id, "primary"),
-              button(JOB_PROPOSAL_EDIT_ACTION_ID, "Edytuj", proposal.id),
-              button(JOB_PROPOSAL_CANCEL_ACTION_ID, "Anuluj", proposal.id, "danger"),
+              button(JOB_PROPOSAL_CONFIRM_ACTION_ID, "Stwórz", shown, "primary"),
+              button(JOB_PROPOSAL_EDIT_ACTION_ID, "Edytuj", shown),
+              button(JOB_PROPOSAL_CANCEL_ACTION_ID, "Anuluj", shown, "danger"),
             ],
           },
         ]

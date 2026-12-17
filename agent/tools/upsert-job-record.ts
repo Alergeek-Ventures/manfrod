@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { deleteJobRecord, describeRecord, findJob, upsertJobRecord } from "../../lib/tasks/job-records.ts";
+import { privateNote } from "../../lib/tasks/job-privacy.ts";
 import { defineManfrodTool } from "../lib/define-tool.ts";
 import { JOB_DATA, JOB_NAME, RECORD_KEY } from "../lib/job-records.ts";
 
@@ -7,7 +8,7 @@ export default defineManfrodTool({
   deferred: true,
   keepSecretPlaceholders: true,
   description:
-    "Save the current state of one person or thing a recurring job tracks (e.g. someone's limit reset time, last reported usage, status), or remove it with delete. The records of a job are shown to you in full in each of its runs and in its thread, so keep all state here instead of in notes or in the job's instructions. Only the job's owner or an admin can change them. Deleting a record can't be undone; its logged events stay.",
+    "Save the current state of one person or thing a recurring job tracks (e.g. someone's limit reset time, last reported usage, status), or remove it with delete. The records of a job are shown to you in full in each of its runs and in its thread, so keep all state here instead of in notes or in the job's instructions. They are private to the job's owner. Deleting a record can't be undone; its logged events stay.",
   inputSchema: z.object({
     reminder_name: JOB_NAME,
     record_key: RECORD_KEY.describe(
@@ -27,8 +28,8 @@ export default defineManfrodTool({
     if (!job.ok) return job.error;
     if (input.delete) {
       return (await deleteJobRecord(job.reminder.id, input.record_key))
-        ? `Removed record '${input.record_key}' of '${job.reminder.name}'.`
-        : `'${job.reminder.name}' has no record '${input.record_key}'.`;
+        ? `Removed record '${input.record_key}' of '${job.reminder.name}'.${privateNote(ctx.msgCtx.channel)}`
+        : `'${job.reminder.name}' has no record '${input.record_key}'.${privateNote(ctx.msgCtx.channel)}`;
     }
     const record = await upsertJobRecord(job.reminder.id, {
       recordKey: input.record_key,
@@ -36,6 +37,6 @@ export default defineManfrodTool({
       status: input.status,
       data: input.data,
     });
-    return `Saved in '${job.reminder.name}':\n${describeRecord(record)}`;
+    return `Saved in '${job.reminder.name}':\n${describeRecord(record)}${privateNote(ctx.msgCtx.channel)}`;
   },
 });

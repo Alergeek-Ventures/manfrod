@@ -1,10 +1,11 @@
 import { and, asc, count, desc, eq, gte, like, sql } from "drizzle-orm";
-import { getUser, isAdmin, isUuid } from "../accounts.ts";
+import { isUuid } from "../accounts.ts";
 import { db, tables, type Db } from "../db/index.ts";
 import type { RecurringJobEvent, RecurringJobRecord, RecurringReminder } from "../db/schema.ts";
 import { getRecurringReminderById, getRecurringReminderByName } from "../memory/reminders.ts";
 import { RECURRING_KEY_PREFIX } from "../proactive-limits.ts";
 import { formatLocal } from "../time.ts";
+import { privateNote } from "./job-privacy.ts";
 
 const { proactiveThreads, recurringJobEvents, recurringJobRecords } = tables;
 
@@ -56,19 +57,12 @@ export async function findJob(userId: string, where: JobLocation): Promise<JobLo
       ? await getRecurringReminderById(name)
       : await getRecurringReminderByName(name)
     : await currentReminder(where.sessionKey, where.reminderId);
-  if (!reminder) {
+  if (!reminder || reminder.userId !== userId) {
     return {
       ok: false,
       error: name
-        ? `There is no recurring job '${name}'; check the names with list-recurring-reminders.`
-        : "This conversation doesn't belong to a recurring job; give its reminder_name.",
-    };
-  }
-  if (reminder.userId !== userId && !isAdmin(await getUser(userId))) {
-    const owner = (await getUser(reminder.userId))?.name ?? "another person";
-    return {
-      ok: false,
-      error: `Recurring job '${reminder.name}' belongs to ${owner}; only its owner or an admin can read or change its records and events.`,
+        ? `The person you act for has no recurring job '${name}'; check the names with list-recurring-reminders.`
+        : "This conversation doesn't belong to a recurring job of the person you act for; give its reminder_name.",
     };
   }
   return { ok: true, reminder };
@@ -192,9 +186,9 @@ export function describeEvent(event: RecurringJobEvent, summaryChars = Infinity)
   return `- ${formatLocal(event.insertedAt)} ${event.kind}${about}: ${clip(oneLine(event.summary), summaryChars)}${dataText(event.data, summaryChars)}`;
 }
 
-export async function jobRecordsPrompt(sessionKey: string | null, reminderId: string | null = null): Promise<string> {
+export async function jobRecordsPrompt(sessionKey: string | null, reminderId: string | null, userId: string): Promise<string> {
   const reminder = await currentReminder(sessionKey, reminderId);
-  if (!reminder) return "";
+  if (!reminder || reminder.userId !== userId) return "";
   const [records, { events }] = await Promise.all([listJobRecords(reminder.id), listJobEvents(reminder.id, { limit: PROMPT_EVENTS })]);
   const hidden = records.slice(PROMPT_RECORDS).map((record) => record.recordKey);
   const recordLines = [
@@ -206,5 +200,5 @@ This conversation belongs to the recurring job '${reminder.name}'. Below is its 
 Records:
 ${recordLines.join("\n") || "- (none yet)"}
 Latest events, newest first (list-job-events has the full history):
-${events.map((event) => describeEvent(event, PROMPT_SUMMARY_CHARS)).join("\n") || "- (none yet)"}`;
+${events.map((event) => describeEvent(event, PROMPT_SUMMARY_CHARS)).join("\n") || "- (none yet)"}${privateNote(sessionKey)}`;
 }
