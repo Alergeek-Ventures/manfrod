@@ -14,11 +14,12 @@ export async function followUpAbsence(
   const [{ userId, kind, access, details: described }] = absences;
   const { startDate } = absences[0];
   const { endDate } = absences.at(-1)!;
-  const ranges = absences.map((row) => formatAbsenceRange(row.startDate, row.endDate)).join(", ");
-  const details = absences.length > 1 ? `${described} (tylko ${ranges})`.trim() : described;
+  const ranges = absences.map((row) => ({ startDate: row.startDate, endDate: row.endDate }));
+  const days = ranges.map((range) => formatAbsenceRange(range.startDate, range.endDate)).join(", ");
+  const details = ranges.length > 1 ? `${described} (tylko ${days})`.trim() : described;
   const working = kind === "working_away";
   const summary = await absenceNote(userId, startDate, endDate, working, details);
-  const data: AbsenceRecordedData = { userId, startDate, endDate, working, details: details || summary };
+  const data: AbsenceRecordedData = { userId, startDate, endDate, ranges, working, details: details || summary };
   const message = flaggable(ctx.msgCtx);
   const asked =
     message !== null &&

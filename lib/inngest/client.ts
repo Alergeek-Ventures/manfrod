@@ -42,6 +42,7 @@ export interface AbsenceRecordedData {
   userId: string;
   startDate: string;
   endDate: string;
+  ranges?: { startDate: string; endDate: string }[];
   working: boolean;
   details?: string;
 }

@@ -258,7 +258,14 @@ describe("followUpAbsence", () => {
     );
     expect(inngestMock.sendEvent).toHaveBeenCalledExactlyOnceWith(
       "manfrod/absence.asked",
-      expect.objectContaining({ startDate: "2026-12-04", endDate: "2026-12-11", details: "urlop (tylko 2026-12-04, 2026-12-11)" }),
+      expect.objectContaining({
+        startDate: "2026-12-04",
+        endDate: "2026-12-11",
+        ranges: [
+          { startDate: "2026-12-04", endDate: "2026-12-04" },
+          { startDate: "2026-12-11", endDate: "2026-12-11" },
+        ],
+      }),
     );
   });
 });
