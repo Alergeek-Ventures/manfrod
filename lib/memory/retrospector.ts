@@ -9,7 +9,7 @@ import { search as braveSearch, BraveSearchError } from "../brave.ts";
 import { db, tables } from "../db/index.ts";
 import type { Node } from "../db/schema.ts";
 import { broadcast } from "../events/index.ts";
-import { deleteAbsencesEndedBefore } from "../facts.ts";
+import { deleteAbsencesEndedBefore } from "../absences.ts";
 import { MEMORY_CHAIN, generateText, system, user } from "../llm/index.ts";
 import { logger } from "../log.ts";
 import { addDays, dateIsoInZone, localToday, weekdayName } from "../time.ts";
@@ -339,7 +339,7 @@ export async function reviewProcessedGraph(opts: { reviewBudget?: number } = {})
 export async function prunePastAbsences(): Promise<number> {
   const cutoff = addDays(localToday(), -ABSENCE_GRACE_DAYS);
   const count = await deleteAbsencesEndedBefore(cutoff);
-  if (count > 0) log.info(`Retrospector: deleted ${count} absence fact(s) that ended before ${cutoff}`);
+  if (count > 0) log.info(`Retrospector: deleted ${count} absence(s) that ended before ${cutoff}`);
   return count;
 }
 

@@ -1,15 +1,15 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import type { BufferedMessage, Node, Project } from "../db/schema.ts";
+import type { BufferedMessage, Project } from "../db/schema.ts";
 import { getUserBySlackId } from "../accounts.ts";
+import { addAbsenceAccess, overlappingAbsences, upcomingAbsences, upsertAbsence } from "../absences.ts";
 import { channelLanguage } from "../agent-settings.ts";
 import { EVENTS, sendEvent, type AbsenceRecordedData } from "../inngest/client.ts";
 import { broadcast } from "../events/index.ts";
-import { addAccess, overlappingAbsences, putAbsence, setFact, upcomingAbsences } from "../facts.ts";
 import { generateText, system, user } from "../llm/index.ts";
 import { decideAction, type MemoryAction } from "./action-decider.ts";
 import { logger } from "../log.ts";
-import { recordChatPresence, releaseAwayDays } from "../office/chat-presence.ts";
+import { recordChatPresence } from "../office/chat-presence.ts";
 import { refreshPlans } from "../office/plan.ts";
 import type { StatedStatus } from "../office/presence-resolve.ts";
 import { recordVisit } from "../office/presence-store.ts";
@@ -123,10 +123,12 @@ async function recordedAbsences(userIds: Map<string, string>): Promise<Map<strin
   const today = localToday();
   const entries = await Promise.all(
     [...new Set(userIds.values())].map(async (userId) => {
-      const ranges = await upcomingAbsences(userId, today);
+      const rows = await upcomingAbsences(userId, today);
       return [
         userId,
-        ranges.map(({ from, to }) => (from === to ? withWeekday(from) : `${withWeekday(from)}..${withWeekday(to)}`)),
+        rows.map(({ startDate, endDate }) =>
+          startDate === endDate ? withWeekday(startDate) : `${withWeekday(startDate)}..${withWeekday(endDate)}`,
+        ),
       ] as const;
     }),
   );
@@ -269,9 +271,6 @@ async function dispatchAction(action: string, result: Result, message: BufferedM
         text: message.text ?? "",
       });
       return;
-    case "create_meeting":
-      await setFact(`meeting:${channelId}:${message.ts || "0"}`, message.text ?? "", writeAccess, "system");
-      return;
     case "ask_human":
       return askHuman(result, message, batch, writeAccess);
     default:
@@ -293,7 +292,15 @@ async function createMemory(result: Result, message: BufferedMessage, batch: Bat
     log.error(`Classifier embed error: ${(error as Error).message}`);
     return;
   }
-  await createNode(userId, writeAccess, { content: note, embedding, projectId: noteProjectId(batch.projects, batch.projectId, result) });
+  const targetAccess =
+    result.flagged === true && Array.isArray(result.write_access) && result.write_access.length > 0
+      ? (result.write_access as string[])
+      : writeAccess;
+  await createNode(userId, targetAccess, {
+    content: note,
+    embedding,
+    projectId: noteProjectId(batch.projects, batch.projectId, result),
+  });
 }
 
 export interface AbsenceSubject {
@@ -324,22 +331,19 @@ export async function absenceSubject(
 async function createAbsence(result: Result, message: BufferedMessage, batch: Batch, messageAccess: string[]) {
   const fromDm = isPrivate(messageAccess);
   const writeAccess = fromDm ? ["internal"] : messageAccess;
-  const text = message.text ?? "";
-  const userName = message.user_name ?? message.user ?? "unknown";
   const subject = await absenceSubject(result, authorId(batch, message));
-  if (!subject) {
+  if (!subject || !subject.userId) {
     log.debug(`Classifier create_absence: could not tell who is away in ${message.ts}, skipping`);
     return;
   }
   const { userId, reported } = subject;
   const { startDate, endDate } = absenceDates(result);
   const note = noteOrText(result, message);
-  const overlapping = userId !== null && (await overlappingAbsences(userId, startDate, endDate)).length > 0;
+  const kind = result.working === true ? "working_away" : "off";
+  const overlapping = (await overlappingAbsences(userId, startDate, endDate)).length > 0;
 
   if (overlapping && !reported && (result.flagged === true || result.replaces === true)) {
-    const { fact } = await putAbsence(userId!, startDate, endDate, note, writeAccess);
-    await createAbsenceNode(userId!, fact.access, note, batch);
-    if (absenceFreesDesks(result)) await releaseAbsenceDesks(userId!, startDate, endDate);
+    await upsertAbsence({ userId, startDate, endDate, kind, details: note, access: writeAccess, source: "classifier" });
     return;
   }
   if (overlapping) {
@@ -347,29 +351,32 @@ async function createAbsence(result: Result, message: BufferedMessage, batch: Ba
     return;
   }
 
-  const key = `absence:${userId ?? userName}:${startDate}`;
-  await setFact(key, `${startDate}..${endDate} — ${fromDm ? note : absenceDescription(note, text)}`, writeAccess, userId);
-  if (!userId) return;
-  if (absenceFreesDesks(result)) await releaseAbsenceDesks(userId, startDate, endDate);
+  const { absence: saved } = await upsertAbsence({
+    userId,
+    startDate,
+    endDate,
+    kind,
+    details: note,
+    access: writeAccess,
+    source: "classifier",
+  });
 
-  const node = await createAbsenceNode(userId, writeAccess, note, batch);
-  if (!node) return;
-
-  const absence: AbsenceRecordedData = { userId, startDate, endDate, working: result.working === true, details: note };
+  const absence: AbsenceRecordedData = { userId, startDate, endDate, working: kind === "working_away", details: note };
   const proposal = reported ? null : escalationProposal(batch, writeAccess, "absence");
-  const asked = proposal !== null && (await postEscalationQuestion(batch.channelId, message, node, proposal, writeAccess, key, absence));
+  const asked =
+    proposal !== null &&
+    (await postEscalationQuestion(
+      batch.channelId,
+      message,
+      { nodeId: null, absenceId: saved.id, content: note },
+      proposal,
+      writeAccess,
+      absence,
+    ));
   await sendEvent(asked ? EVENTS.absenceAsked : EVENTS.absenceRecorded, absence);
 }
 
-export const absenceFreesDesks = (result: Result) => result.working !== true;
-
-async function releaseAbsenceDesks(userId: string, startDate: string, endDate: string) {
-  try {
-    await releaseAwayDays(userId, visitDates(startDate, endDate));
-  } catch (error) {
-    log.warn(`Classifier create_absence: refreshing desk plans failed: ${(error as Error).message}`);
-  }
-}
+export const absenceFreesDesks = (_result: Result) => true;
 
 export type VisitDraft = { startsOn: string; endsOn: string; userIds: string[]; names: string[]; guests: number; note: string };
 
@@ -504,21 +511,16 @@ async function askHuman(result: Result, message: BufferedMessage, batch: Batch, 
       embedding,
       projectId: noteProjectId(batch.projects, batch.projectId, result),
     });
-    await postEscalationQuestion(batch.channelId, message, node, proposal, writeAccess, null, null);
+    await postEscalationQuestion(
+      batch.channelId,
+      message,
+      { nodeId: node.id, absenceId: null, content: note },
+      proposal,
+      writeAccess,
+      null,
+    );
   } catch (error) {
     log.info(`Classifier ask_human skipped for ${batch.channelId}: ${(error as Error).message}`);
-  }
-}
-
-const absenceDescription = (note: string, text: string) => (note === text ? `"${text}"` : `${note} ("${text}")`);
-
-async function createAbsenceNode(userId: string, access: string[], note: string, batch: Batch): Promise<Node | null> {
-  try {
-    const embedding = await embedQuery(note);
-    return await createNode(userId, access, { content: note, embedding, projectId: batch.projectId });
-  } catch (error) {
-    log.error(`Classifier create_absence node error: ${(error as Error).message}`);
-    return null;
   }
 }
 
@@ -529,6 +531,7 @@ function applyPendingFlag(flag: Flag | null, result: Result): [string, Result] {
   if (flag.start_date != null) merged.start_date = flag.start_date;
   if (flag.end_date != null) merged.end_date = flag.end_date;
   if (flag.working != null) merged.working = flag.working;
+  if (flag.write_access != null) merged.write_access = flag.write_access;
   return [flag.action, merged];
 }
 
@@ -608,7 +611,12 @@ function currentLevelText(language: Lang, writeAccess: string[]): string {
   return language === "pl" ? `na poziomie \`${writeAccess.join(", ")}\`` : `at the \`${writeAccess.join(", ")}\` level`;
 }
 
-function escalationPromptText(language: Lang, content: string, levelText: string): string {
+function escalationPromptText(language: Lang, content: string, levelText: string, isAbsence: boolean): string {
+  if (isAbsence) {
+    return language === "pl"
+      ? `Zapisałem nieobecność:\n> ${content}\nTeraz jest ${levelText}. Gdzie jeszcze ma trafić?`
+      : `I saved an absence:\n> ${content}\nIt's currently ${levelText}. Where else should it go?`;
+  }
   return language === "pl"
     ? `Zapisałem notatkę:\n> ${content}\nTeraz jest ${levelText}. Gdzie jeszcze ma trafić?`
     : `I saved a note:\n> ${content}\nIt's currently ${levelText}. Where else should it go?`;
@@ -622,17 +630,47 @@ function checkboxOption(level: string, language: Lang) {
   };
 }
 
+interface EscalationTarget {
+  nodeId: string | null;
+  absenceId: string | null;
+  content: string;
+}
+
+export async function postAbsenceEscalation(params: {
+  channelId: string;
+  threadTs: string;
+  authorSlackId?: string;
+  absenceId: string;
+  content: string;
+  writeAccess: string[];
+  absence: AbsenceRecordedData;
+}): Promise<boolean> {
+  if (params.writeAccess.includes("external/all") || params.writeAccess.some((level) => level.startsWith("external/"))) {
+    return false;
+  }
+  const proposal: Proposal = isPrivate(params.writeAccess)
+    ? { options: ["internal", "external/all"], preselected: ["internal", "external/all"] }
+    : { options: ["external/all"], preselected: ["external/all"] };
+  return postEscalationQuestion(
+    params.channelId,
+    { ts: params.threadTs, user: params.authorSlackId ?? "" },
+    { nodeId: null, absenceId: params.absenceId, content: params.content },
+    proposal,
+    params.writeAccess,
+    params.absence,
+  );
+}
+
 async function postEscalationQuestion(
   channelId: string,
   original: Pick<BufferedMessage, "ts" | "user">,
-  node: Node,
+  target: EscalationTarget,
   proposal: Proposal,
   writeAccess: string[],
-  factKey: string | null,
   absence: AbsenceRecordedData | null,
 ): Promise<boolean> {
   const language: Lang = (await channelLanguage(channelId)).code === "pl" ? "pl" : "en";
-  const prompt = escalationPromptText(language, node.content, currentLevelText(language, writeAccess));
+  const prompt = escalationPromptText(language, target.content, currentLevelText(language, writeAccess), target.absenceId !== null);
   const initial = proposal.options.filter((level) => proposal.preselected.includes(level)).map((level) => checkboxOption(level, language));
   const checkboxes: Record<string, unknown> = {
     type: "checkboxes",
@@ -667,11 +705,11 @@ async function postEscalationQuestion(
     return false;
   }
   await putConfirmation(response.body.ts, channelId, {
-    node_id: node.id,
+    node_id: target.nodeId,
+    absence_id: target.absenceId,
     options: proposal.options,
     preselected: proposal.preselected,
     write_access: writeAccess,
-    fact_key: factKey,
     lang: language,
     ...(original.user ? { author_slack_id: original.user } : {}),
     ...(absence ? { absence } : {}),
@@ -743,12 +781,23 @@ async function applyEscalation(levels: string[], payload: ConfirmationPayload): 
   const failed: string[] = [];
   const ordered = [...levels].sort((a, b) => (a === "internal" ? 0 : 1) - (b === "internal" ? 0 : 1));
   for (const level of ordered) {
-    if (payload.fact_key) {
+    if (payload.absence_id) {
       try {
-        await addAccess(payload.fact_key, level);
+        const updated = await addAbsenceAccess(payload.absence_id, level);
+        if (updated) {
+          applied.push(level);
+        } else {
+          failed.push(level);
+        }
       } catch (error) {
-        log.warn(`Classifier widen_fact_access failed for ${payload.fact_key}: ${(error as Error).message}`);
+        log.warn(`Classifier widen_absence_access failed for ${payload.absence_id}: ${(error as Error).message}`);
+        failed.push(level);
       }
+      continue;
+    }
+    if (!payload.node_id) {
+      failed.push(level);
+      continue;
     }
     const base = isPrivate(writeAccess) ? [...writeAccess, "internal"] : writeAccess;
     const result = await escalateNoteAccess(payload.node_id, level, [...new Set([...base, ...applied])]);

@@ -13,6 +13,7 @@ export interface Flag {
   start_date?: string;
   end_date?: string;
   working?: boolean;
+  write_access?: string[];
 }
 
 export type PendingOp =
@@ -74,11 +75,11 @@ export async function take(channelId: string | null | undefined, ts: string | nu
 }
 
 export interface ConfirmationPayload {
-  node_id: string;
+  node_id: string | null;
+  absence_id?: string | null;
   options: string[];
   preselected: string[];
   write_access: string[];
-  fact_key: string | null;
   lang: "pl" | "en";
   author_slack_id?: string;
   absence?: AbsenceRecordedData;
