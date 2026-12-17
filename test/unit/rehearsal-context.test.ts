@@ -38,6 +38,8 @@ vi.mock("../../lib/secrets.ts", () => ({
   runWithSecrets: (_use: unknown, input: unknown, run: (resolved: unknown) => Promise<unknown>) => run(input),
 }));
 vi.mock("../../lib/tasks/index.ts", () => ({ tasksPrompt: async () => "" }));
+vi.mock("../../lib/tasks/job-records.ts", () => ({ jobRecordsPrompt: async () => "" }));
+vi.mock("../../lib/tasks/job-proposals.ts", () => ({ pendingProposalPrompt: async () => "" }));
 vi.mock("../../lib/accounts.ts", () => ({ getUser: async () => ({ id: "person", name: "Ala" }), isUuid: () => false }));
 vi.mock("../../lib/memory/access.ts", () => ({ projectIdForChannel: async () => null, getActiveMapping: async () => null }));
 vi.mock("../../lib/memory/search.ts", () => ({

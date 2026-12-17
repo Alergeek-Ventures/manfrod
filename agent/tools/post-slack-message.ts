@@ -8,7 +8,7 @@ import { defineManfrodTool } from "../lib/define-tool.ts";
 export default defineManfrodTool({
   keepSecretPlaceholders: true,
   description:
-    "Post a message in a Slack channel, as a new message or as a reply in one of its threads, e.g. when a scheduled job tells you to ask a channel for something. Only in channels the person you act for is a member of. Returns the channel ID and the thread_ts of the message: pass both to create-task to keep following the replies in that thread. To answer in the conversation you are in, just reply; to message one person, use send-dm.",
+    "Post a message in a Slack channel, as a new message or as a reply in one of its threads, e.g. when a scheduled job tells you to ask a channel for something. Only in channels the person you act for is a member of. Returns the channel ID and the thread_ts of the message: to keep following the replies in that thread, pass both to propose-job (kind 'task', as target_channel and target_thread_ts) in a live conversation, or to create-task in a background run. To answer in the conversation you are in, just reply; to message one person, use send-dm.",
   inputSchema: z.object({
     channel: z.string().describe("Channel name (e.g. 'general' or '#general') or Slack channel ID (e.g. 'C087QF130R3')"),
     text: z.string().min(1).max(4000).describe("The message, in Slack mrkdwn; mention people as <@SLACK_ID>"),

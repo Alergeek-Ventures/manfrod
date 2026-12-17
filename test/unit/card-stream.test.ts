@@ -36,6 +36,7 @@ const ctx = (overrides: Partial<ToolCtx> & { channel?: string | null; threadTs?:
   findingId: null,
   taskId: null,
   capabilityRequestId: null,
+  recurringReminderId: null,
 });
 
 const elements = [

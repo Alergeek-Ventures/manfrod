@@ -19,6 +19,7 @@ let schema = readFileSync(schemaPath, "utf8")
   .replace(/\t+foreignKey\(\{[\s\S]*?\}\)(\.on(Delete|Update)\("[^"]+"\))*,\n/g, "")
   .replace(/\.default\(\["RAY\['([^']+)'::character varyin"\]\)/g, ".default(sql`ARRAY['$1']::varchar[]`)")
   .replace(/\.default\(\["RAY"\]\)/g, ".default(sql`ARRAY[]::varchar[]`)")
+  .replace(/\.default\('\)/g, ".default('')")
   .replace(/\t\/\/ TODO: failed to parse database type 'bytea'\n\t(\w+): unknown\(("[^"]+")\)/g, "\t$1: bytea($2)");
 
 if (schema.includes("bytea(")) {

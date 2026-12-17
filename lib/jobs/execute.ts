@@ -7,6 +7,8 @@ import { logger } from "../log.ts";
 import { builtinProviders, ensureValidToken, getConnection } from "../mcp/index.ts";
 import { readOnlyAccess } from "../memory/access.ts";
 import { getRecurringReminder } from "../memory/reminders.ts";
+import { isAbsent } from "../nudges/signals.ts";
+import { isEnabled } from "../nudges/store.ts";
 import { continueProactive, deliverProactive } from "../proactive.ts";
 import { RECURRING_KEY_PREFIX } from "../proactive-limits.ts";
 import { get as getRoutine } from "../routines.ts";
@@ -26,7 +28,7 @@ export async function executeJob(job: Job): Promise<void> {
     case "skill_trigger":
       return runSkill(args.skill_name, args.user_id ?? null);
     case "firmowid_session_check":
-      return runFirmowidEveningCheck(args.user_id);
+      return runFirmowidEveningCheck(args.user_id, args.date);
     case "firmowid_morning_session_check":
       return runFirmowidMorningCheck(args.user_id, args.date);
     case "task_check":
@@ -40,7 +42,7 @@ async function sendProactiveOrThrow(
   userId: string,
   prompt: string,
   triggerId: string,
-  options: { kind: string; key: string; capped?: boolean },
+  options: { kind: string; key: string; capped?: boolean; attributes?: Record<string, string> },
   thread: { channelId: string; threadTs: string } | null = null,
 ) {
   const log = logger("TriggerWorker");
@@ -69,6 +71,7 @@ async function runRecurringReminder(args: Record<string, string>) {
   await sendProactiveOrThrow(userId, prompt, `recurring:${reminder.name}`, {
     kind: "trigger",
     key: `${RECURRING_KEY_PREFIX}${reminder.id}`,
+    attributes: { recurringReminderId: reminder.id },
   });
 }
 
@@ -79,7 +82,12 @@ async function runOneTimeTrigger(args: Record<string, string>) {
     args.user_id,
     args.prompt,
     args.trigger_id,
-    { kind: "trigger", key: `trigger:${args.trigger_id}`, capped: false },
+    {
+      kind: "trigger",
+      key: `trigger:${args.trigger_id}`,
+      capped: false,
+      ...(args.job_reminder_id ? { attributes: { recurringReminderId: args.job_reminder_id } } : {}),
+    },
     thread,
   );
 }
@@ -135,8 +143,16 @@ export async function runSkill(skillName: string, userId: string | null, titleSo
   log.info(`SkillRunner: '${skillName}' started for ${userId}`);
 }
 
-async function runFirmowidEveningCheck(userId: string) {
+async function wantsFirmowidCheckin(userId: string, date: string): Promise<boolean> {
+  return (await isEnabled(userId, "firmowid_checkins")) && !(await isAbsent(userId, date));
+}
+
+async function runFirmowidEveningCheck(userId: string, date: string) {
   const log = logger("FirmowidSessionCheckWorker");
+  if (!(await wantsFirmowidCheckin(userId, date))) {
+    log.debug(`FirmowidSessionCheckWorker: skipping ${userId}: turned off or away on ${date}`);
+    return;
+  }
   const connection = await getConnection(userId, FIRMOWID);
   const provider = builtinProviders().find((candidate) => candidate.id === FIRMOWID);
   if (!connection || !provider) return;
@@ -162,6 +178,10 @@ async function runFirmowidEveningCheck(userId: string) {
 
 async function runFirmowidMorningCheck(userId: string, date: string) {
   const log = logger("FirmowidMorningSessionCheckWorker");
+  if (!(await wantsFirmowidCheckin(userId, date))) {
+    log.debug(`FirmowidMorningSessionCheckWorker: skipping ${userId}: turned off or away on ${date}`);
+    return;
+  }
   const connection = await getConnection(userId, FIRMOWID);
   const provider = builtinProviders().find((candidate) => candidate.id === FIRMOWID);
   if (!connection || !provider) return;

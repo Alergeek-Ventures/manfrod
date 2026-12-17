@@ -33,25 +33,33 @@ before the next run: the follow-up fires in the job's thread at that time,
 moved to 8:00 when it falls at night, and sends that one person a DM. Never
 run a job every hour to check whether it is time yet.
 
+## Choosing the right scheduling tool
+
+- One-off personal reminder ("przypomnij mi jutro o 10") → `set-reminder`.
+- One-off timed follow-up inside a job or thread (including per-person `working_hours: true` DMs) → `schedule-followup-check`.
+- Repeating on a calendar schedule with no end → `propose-job` with `kind: "recurring"` in live chat (`create-recurring-reminder` only from background runs).
+- Multi-step goal that stops when done → `propose-job` with `kind: "task"` in live chat (`create-task` only from background runs).
+
 ## Setting one up
 
-User says "codziennie o 8 rób X", "w każdy poniedziałek przygotuj Y", "raz w
-tygodniu zbierz Z" → call `create-recurring-reminder` directly, in the
-same turn. You do NOT need to call `create-note` first — the instructions
-are stored on the reminder itself.
+In a live Slack conversation, do **not** call `create-recurring-reminder` directly. First align on what is unclear (goal, success criterion, schedule, who may be contacted, budget/limits), then call `propose-job` with `kind: "recurring"` to post the interactive card (`Stwórz` / `Edytuj` / `Anuluj`). If the user asks for changes in chat, call `update-job-proposal` with `action: "update"`; if they explicitly confirm in chat, call `action: "confirm"`. In a channel only that person sees the card, so never repeat its contents in the thread; the confirmation after creation is posted for everyone by itself.
 
-- `name` — short unique slug (e.g. `morning_brief`, `monday_report`). If
-  creation fails because the name is taken, pick a more specific one and
-  retry.
+- `name` — short unique slug (e.g. `morning_brief`, `monday_report`).
 - `cron` — standard 5-field cron (`minute hour day-of-month month
   day-of-week`). "codziennie o 8" → `0 8 * * *`. "w poniedziałki o 9" →
   `0 9 * * 1`. Resolve relative/vague timing against `[Current Context]`
   before writing the expression.
-- `instructions` — the prompt your future self gets each time it fires; see
-  "Writing the instructions" below.
+- `instructions` — procedural rules for each run; see "Writing the instructions" below.
+- `initial_records` — optional starting rows seeded into `recurring_job_records` when the user clicks `Stwórz`.
 - `timezone` — omit unless the user names one; defaults to Europe/Warsaw.
 
-Confirm briefly with the schedule in human terms ("OK, codziennie o 8:00").
+## Operational memory (state & history)
+
+Recurring jobs have dedicated structured memory — **never** keep per-person or per-item state in `instructions` or in Zettelkasten notes (`create-note`):
+
+- **Core state (`upsert-job-record`):** current state of each person or entity the job tracks (reset times, status, last reported values). It is injected automatically as `[Job state records]` on every run and in the job's thread.
+- **Episodic log (`log-job-event` / `list-job-events`):** append-only history of actions (`asked`, `replied`, `no_reply`, `skipped_leave`, `reported_usage`). Log each action right after it happens and query `list-job-events` for exact counts, dates, or averages instead of guessing.
+- **Procedural instructions (`instructions`):** rules only, never a hardcoded snapshot table.
 
 ## Writing the instructions
 
@@ -81,9 +89,9 @@ guessing:
   the run may post publicly, so leave out pay, health, personal remarks and
   anything said privately that the task doesn't need.
 
-Before creating one that posts in channels or messages other people, tell
-the user in two or three lines what it will send, where, and how it follows
-up, so they can correct it.
+When it posts in channels or messages other people, make the proposal say
+what it will send, where, and how it follows up, so the user can correct it
+on the card.
 
 ## Listing / checking
 

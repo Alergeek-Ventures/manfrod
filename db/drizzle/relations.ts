@@ -1,5 +1,5 @@
 import { relations } from "drizzle-orm/relations";
-import { conversations, nodes, projects, users, recurringReminders, links, auditEvents, messages, desks, deskReservations, officeLayouts, officeMembers, officePresence, officeVisits, deskPlans, projectMemberships, facts, mcpCustomProviders, googleIdentities, userTokens, channelMappings, mcpConnections, usageDailyRollups, activityDailyRollups, threadKicks, messageFeedback, kalafiorniaConnections, projectLinearConnections, linearInstallations, agentSecrets, session, account, selfReviewCases, selfReviewFindings, nudgeDeliveries, nudgePreferences, absences, holidayPlans } from "./schema";
+import { conversations, nodes, projects, users, recurringReminders, links, auditEvents, messages, desks, deskReservations, officeLayouts, officeMembers, officePresence, officeVisits, deskPlans, projectMemberships, facts, mcpCustomProviders, googleIdentities, userTokens, channelMappings, mcpConnections, usageDailyRollups, activityDailyRollups, threadKicks, messageFeedback, kalafiorniaConnections, projectLinearConnections, linearInstallations, agentSecrets, session, account, selfReviewCases, selfReviewFindings, nudgeDeliveries, nudgePreferences, recurringJobRecords, recurringJobEvents, jobProposals, absences, holidayPlans } from "./schema";
 
 export const nodesRelations = relations(nodes, ({one, many}) => ({
 	conversation: one(conversations, {
@@ -81,13 +81,21 @@ export const usersRelations = relations(users, ({one, many}) => ({
 	}),
 	sessions: many(session),
 	accounts: many(account),
+	jobProposals_ownerUserId: many(jobProposals, {
+		relationName: "jobProposals_ownerUserId_users_id"
+	}),
+	jobProposals_decidedByUserId: many(jobProposals, {
+		relationName: "jobProposals_decidedByUserId_users_id"
+	}),
 }));
 
-export const recurringRemindersRelations = relations(recurringReminders, ({one}) => ({
+export const recurringRemindersRelations = relations(recurringReminders, ({one, many}) => ({
 	user: one(users, {
 		fields: [recurringReminders.userId],
 		references: [users.id]
 	}),
+	recurringJobRecords: many(recurringJobRecords),
+	recurringJobEvents: many(recurringJobEvents),
 }));
 
 export const linksRelations = relations(links, ({one}) => ({
@@ -350,6 +358,33 @@ export const nudgePreferencesRelations = relations(nudgePreferences, ({one}) => 
 	user: one(users, {
 		fields: [nudgePreferences.userId],
 		references: [users.id]
+	}),
+}));
+
+export const recurringJobRecordsRelations = relations(recurringJobRecords, ({one}) => ({
+	recurringReminder: one(recurringReminders, {
+		fields: [recurringJobRecords.reminderId],
+		references: [recurringReminders.id]
+	}),
+}));
+
+export const recurringJobEventsRelations = relations(recurringJobEvents, ({one}) => ({
+	recurringReminder: one(recurringReminders, {
+		fields: [recurringJobEvents.reminderId],
+		references: [recurringReminders.id]
+	}),
+}));
+
+export const jobProposalsRelations = relations(jobProposals, ({one}) => ({
+	user_ownerUserId: one(users, {
+		fields: [jobProposals.ownerUserId],
+		references: [users.id],
+		relationName: "jobProposals_ownerUserId_users_id"
+	}),
+	user_decidedByUserId: one(users, {
+		fields: [jobProposals.decidedByUserId],
+		references: [users.id],
+		relationName: "jobProposals_decidedByUserId_users_id"
 	}),
 }));
 

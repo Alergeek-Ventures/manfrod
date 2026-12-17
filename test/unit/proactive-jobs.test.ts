@@ -13,6 +13,9 @@ const mocks = vi.hoisted(() => ({
   systemUserId: vi.fn(async () => "sys-skill-runner"),
   readOnlyAccess: vi.fn(async () => ({ readableLevels: ["internal", "external/all"], writeAccess: ["internal"] })),
   sendToSlack: vi.fn(async () => ({})),
+  isEnabled: vi.fn(async () => true),
+  isAbsent: vi.fn(async () => false),
+  getConnection: vi.fn(async () => null),
 }));
 
 vi.mock("../../lib/proactive.ts", () => ({ deliverProactive: mocks.deliverProactive, continueProactive: mocks.continueProactive }));
@@ -29,7 +32,9 @@ vi.mock("../../lib/routines.ts", () => ({
 vi.mock("../../lib/accounts.ts", () => ({ getUser: vi.fn(), systemUserId: mocks.systemUserId }));
 vi.mock("../../lib/firmowid.ts", () => ({}));
 vi.mock("../../lib/kalafiornia.ts", () => ({}));
-vi.mock("../../lib/mcp/index.ts", () => ({}));
+vi.mock("../../lib/mcp/index.ts", () => ({ builtinProviders: () => [], getConnection: mocks.getConnection }));
+vi.mock("../../lib/nudges/store.ts", () => ({ isEnabled: mocks.isEnabled }));
+vi.mock("../../lib/nudges/signals.ts", () => ({ isAbsent: mocks.isAbsent }));
 vi.mock("../../lib/tasks/run.ts", () => ({ runTaskCheck: vi.fn() }));
 vi.mock("../../lib/inngest/runtime.ts", () => ({ agentRuntime: () => ({ sendToSlack: mocks.sendToSlack }) }));
 
@@ -47,13 +52,23 @@ describe("jobs Manfrod runs on its own", () => {
     for (const [userId, prompt, options] of mocks.deliverProactive.mock.calls) {
       expect(userId).toBe("franek");
       expect(prompt).toContain("[Recurring Reminder: ai_subscription_usage_report]");
-      expect(options).toEqual({ kind: "trigger", key: "recurring:bb0d57cb" });
+      expect(options).toEqual({ kind: "trigger", key: "recurring:bb0d57cb", attributes: { recurringReminderId: "bb0d57cb" } });
     }
   });
 
   it("runs a one-time reminder the person asked for outside the budget", async () => {
     await executeJob(job("trigger", { trigger_id: "t2", user_id: "franek", prompt: "przerwa" }));
     expect(mocks.deliverProactive).toHaveBeenCalledWith("franek", "przerwa", { kind: "trigger", key: "trigger:t2", capped: false });
+  });
+
+  it("gives a follow-up scheduled from a recurring job that job's records", async () => {
+    await executeJob(job("trigger", { trigger_id: "t3", user_id: "franek", prompt: "check", job_reminder_id: "r1" }));
+    expect(mocks.deliverProactive).toHaveBeenCalledWith("franek", "check", {
+      kind: "trigger",
+      key: "trigger:t3",
+      capped: false,
+      attributes: { recurringReminderId: "r1" },
+    });
   });
 
   it("keeps a follow-up in its DM thread under the trigger's key", async () => {
@@ -95,5 +110,18 @@ describe("jobs Manfrod runs on its own", () => {
   it("fails the job when the person has no DM", async () => {
     mocks.deliverProactive.mockResolvedValueOnce({ ok: false, error: "no_dm_channel" });
     await expect(runSkill("firmowid-session-check", "franek")).rejects.toBeInstanceOf(JobError);
+  });
+
+  it("skips Firmowid morning and evening check-ins when firmowid_checkins is disabled or the person is away", async () => {
+    mocks.isEnabled.mockResolvedValueOnce(false);
+    await executeJob(job("firmowid_session_check", { user_id: "franek", date: "2026-12-17" }));
+    expect(mocks.isEnabled).toHaveBeenCalledWith("franek", "firmowid_checkins");
+    expect(mocks.getConnection).not.toHaveBeenCalled();
+
+    mocks.isEnabled.mockResolvedValueOnce(true);
+    mocks.isAbsent.mockResolvedValueOnce(true);
+    await executeJob(job("firmowid_morning_session_check", { user_id: "franek", date: "2026-12-17" }));
+    expect(mocks.isAbsent).toHaveBeenCalledWith("franek", "2026-12-17");
+    expect(mocks.getConnection).not.toHaveBeenCalled();
   });
 });

@@ -1,15 +1,10 @@
 import { containsSecret } from "../../lib/security/secrets.ts";
-import {
-  channelMembers,
-  downloadFile,
-  fetchUserName,
-  getChannelCanvasId,
-  getFileInfo,
-  resolveChannel,
-  type SlackBody,
-} from "../../lib/slack/api.ts";
+import { downloadFile, fetchUserName, getChannelCanvasId, getFileInfo, resolveChannel, type SlackBody } from "../../lib/slack/api.ts";
+import { isChannelMember } from "../../lib/slack/membership.ts";
 import { formatLocal, slackTsToDate } from "../../lib/time.ts";
 import { type MsgCtx } from "../../lib/../lib/agent/context.ts";
+
+export { isChannelMember };
 
 export const THREAD_TAIL = 100;
 export const MENTION_RE = /<@([A-Z0-9]+)>/g;
@@ -66,10 +61,6 @@ export async function formatMessages(messages: SlackBody[]): Promise<string> {
 }
 
 export const errorText = (error: string) => `:${error}`;
-
-export async function isChannelMember(channelId: string, slackUserId: string): Promise<boolean> {
-  return ((await channelMembers(channelId)) ?? []).includes(slackUserId);
-}
 
 export async function readCanvas(fileId: string): Promise<string> {
   const info = await getFileInfo(fileId);

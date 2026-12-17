@@ -33,6 +33,7 @@ import { runEveningHours } from "../nudges/hours.ts";
 import { runProjectSummaries } from "../nudges/projects.ts";
 import { runWorkStartNudges } from "../nudges/waiting.ts";
 import { runWeeklyWrapUps } from "../nudges/weekly.ts";
+import { scheduleMissingChecks } from "../tasks/index.ts";
 import { startCapabilityBuild, syncCapabilityRequests } from "../tasks/capabilities.ts";
 import { deliverWelcome } from "../welcome/index.ts";
 import {
@@ -268,9 +269,10 @@ cronFunctions.add(githubSync);
 
 const maintenance = cronFunction("maintenance", "*/5 * * * *", async () => {
   const dispatched = await dispatchUndispatched();
+  const rescheduled = await scheduleMissingChecks();
   const stale = await staleKeys(120);
   for (const key of stale) await flush(key.channelId, key.threadTs);
-  return { dispatched, flushed: stale.length };
+  return { dispatched, rescheduled, flushed: stale.length };
 });
 
 const cleanup = cronFunction("events-cleanup", "40 * * * *", async () => {

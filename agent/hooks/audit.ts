@@ -6,6 +6,7 @@ import { broadcast, emit } from "../../lib/events/index.ts";
 import { cost } from "../../lib/pricing.ts";
 import { logger } from "../../lib/log.ts";
 import { proactiveRun, toolCtx, type ToolCtx } from "../../lib/agent/context.ts";
+import { hasPrivateJobData } from "../../lib/tasks/job-privacy.ts";
 import { isRehearsal } from "../../lib/rehearsal/guard.ts";
 
 const log = logger("Agent.Server");
@@ -107,7 +108,7 @@ export default defineHook({
         actionIds.set(action.callId, actionId);
         turn?.actionStartedAt.set(action.callId, Date.now());
         const name = "toolName" in action ? action.toolName : action.kind;
-        const input = "input" in action ? action.input : {};
+        const input = "input" in action && !hasPrivateJobData(name) ? action.input : {};
         emit("action_started", {
           ...eventCtx(tool),
           meta: { action_id: actionId, action: name, args: JSON.stringify(input) },
@@ -122,12 +123,14 @@ export default defineHook({
       const callId = result.callId;
       const startedAt = turnFor(ctx.session.id)?.actionStartedAt.get(callId);
       const isError = "isError" in result ? result.isError === true : false;
+      const name = "toolName" in result ? result.toolName : result.kind;
+      const output = hasPrivateJobData(name) ? "[private]" : "output" in result ? result.output : "";
       emit("action_completed", {
         ...eventCtx(tool),
         meta: {
           action_id: actionIds.get(callId) ?? callId,
-          action: "toolName" in result ? result.toolName : result.kind,
-          result: truncate(outputText("output" in result ? result.output : "")),
+          action: name,
+          result: truncate(outputText(output)),
           duration_ms: startedAt ? Date.now() - startedAt : null,
           success: !isError,
         },

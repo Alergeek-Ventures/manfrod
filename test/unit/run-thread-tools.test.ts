@@ -146,10 +146,16 @@ describe("thread-bound tools in a run Manfrod started", () => {
     expect(mocks.addPendingBinding).toHaveBeenCalledWith("s1:turn-1", { taskId: "task-1" });
   });
 
-  it("create-task attaches to the conversation's thread directly when there is one", async () => {
-    await createTask.execute(taskInput(), ctx({ kind: "slack", threadTs: "5.1" }));
+  it("create-task attaches to the conversation's thread directly in a non-slack run when there is one", async () => {
+    await createTask.execute(taskInput(), ctx({ kind: "trigger", threadTs: "5.1" }));
     expect(mocks.createTask).toHaveBeenCalledWith(expect.objectContaining({ channelId: "D1", threadTs: "5.1" }));
     expect(mocks.addPendingBinding).not.toHaveBeenCalled();
+  });
+
+  it("create-task refuses direct creation in a live slack chat and points to propose-job", async () => {
+    const result = await createTask.execute(taskInput(), ctx({ kind: "slack", threadTs: "5.1" }));
+    expect(result).toContain("propose-job");
+    expect(mocks.createTask).not.toHaveBeenCalled();
   });
 
   it("schedule-followup-check keeps the follow-up pending on the run", async () => {
@@ -158,6 +164,12 @@ describe("thread-bound tools in a run Manfrod started", () => {
     expect(mocks.enqueue.mock.calls[0][1]).toMatchObject({ dm_channel_id: "D1" });
     expect(mocks.enqueue.mock.calls[0][1].dm_thread_ts).toBeUndefined();
     expect(mocks.addPendingBinding).toHaveBeenCalledWith("s1:turn-1", { jobId: 99 });
+  });
+
+  it("schedule-followup-check carries the recurring job it was scheduled from", async () => {
+    await followup.execute({ instructions: "check again", at: future }, ctx({ kind: "trigger", ...PROACTIVE, recurringReminderId: "r1" }));
+    expect(mocks.enqueue.mock.calls[0][1]).toMatchObject({ job_reminder_id: "r1" });
+    expect(mocks.enqueue.mock.calls[0][1].recurring_reminder_id).toBeUndefined();
   });
 
   it("schedule-followup-check uses a conversation's thread", async () => {

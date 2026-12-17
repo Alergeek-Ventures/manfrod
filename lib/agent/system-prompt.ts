@@ -7,6 +7,8 @@ import { getSoulAnchor, type SoulAnchor } from "../memory/nodes.ts";
 import { secretsPrompt } from "../secrets.ts";
 import { receivedDmsPrompt, threadDmsPrompt } from "../tasks/dms.ts";
 import { tasksPrompt } from "../tasks/index.ts";
+import { pendingProposalPrompt } from "../tasks/job-proposals.ts";
+import { jobRecordsPrompt } from "../tasks/job-records.ts";
 import { localIsoWithOffset, isoWeek, localToday, offsetMinutes, weekdayName, zoneAbbreviation, TIMEZONE } from "../time.ts";
 import { CONVERSATION_PROMPT, SOUL_BASE_PROMPT, SOUL_ONBOARDING_PROMPT, TIME_NOTE_HEADER } from "./prompts.ts";
 
@@ -65,24 +67,41 @@ export async function buildSystemPrompt(
   sessionKey: string | null,
   readableLevels: string[],
   channelWithoutSession: string | null = null,
+  recurringReminderId: string | null = null,
 ): Promise<string> {
   if (!(await healthy())) return sections(CONVERSATION_PROMPT, SOUL_BASE_PROMPT);
   const channel = sessionKey?.split(":")[0] ?? channelWithoutSession;
   const threadTs = sessionKey?.split(":")[1] ?? null;
   const dm = channel?.startsWith("D") ?? false;
-  const [anchor, context, language, secrets, tasks, sentDms, receivedDms, github, integrations] = await Promise.all([
-    dm ? getSoulAnchor(userId, readableLevels) : null,
-    currentContext(userId, sessionKey, channel),
-    languageInstructions(channel),
-    secretsPrompt(userId),
-    tasksPrompt(sessionKey),
-    threadDmsPrompt(sessionKey).catch(() => ""),
-    dm ? receivedDmsPrompt(channel, threadTs).catch(() => "") : "",
-    githubPrompt(channel),
-    integrationsPrompt(userId, channel),
-  ]);
+  const [anchor, context, language, secrets, tasks, jobRecords, pendingProposal, sentDms, receivedDms, github, integrations] =
+    await Promise.all([
+      dm ? getSoulAnchor(userId, readableLevels) : null,
+      currentContext(userId, sessionKey, channel),
+      languageInstructions(channel),
+      secretsPrompt(userId),
+      tasksPrompt(sessionKey),
+      jobRecordsPrompt(sessionKey, recurringReminderId, userId).catch(() => ""),
+      pendingProposalPrompt(sessionKey, userId).catch(() => ""),
+      threadDmsPrompt(sessionKey).catch(() => ""),
+      dm ? receivedDmsPrompt(channel, threadTs).catch(() => "") : "",
+      githubPrompt(channel),
+      integrationsPrompt(userId, channel),
+    ]);
   const identity = anchor ? soulContext(anchor) : `${SOUL_BASE_PROMPT}${dm ? SOUL_ONBOARDING_PROMPT : ""}`;
-  return sections(CONVERSATION_PROMPT, identity, context, language, github, integrations, secrets, tasks, sentDms, receivedDms);
+  return sections(
+    CONVERSATION_PROMPT,
+    identity,
+    context,
+    language,
+    github,
+    integrations,
+    secrets,
+    tasks,
+    jobRecords,
+    pendingProposal,
+    sentDms,
+    receivedDms,
+  );
 }
 
 export async function skillRunnerPrompt(channelId: string | null, userId: string | null): Promise<string> {

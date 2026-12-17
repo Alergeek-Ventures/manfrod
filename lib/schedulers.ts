@@ -2,9 +2,12 @@ import { Cron } from "croner";
 import { getUser } from "./accounts.ts";
 import { averageTimeOfDay, fetchRecentSessions } from "./firmowid.ts";
 import { enqueue } from "./jobs/index.ts";
+import type { RecurringReminder } from "./db/schema.ts";
 import { logger } from "./log.ts";
 import { builtinProviders, ensureValidToken, listConnectionsForProvider } from "./mcp/index.ts";
 import { listEnabledReminders } from "./memory/reminders.ts";
+import { isAbsent } from "./nudges/signals.ts";
+import { isEnabled } from "./nudges/store.ts";
 import { listCronRoutines, parseCron, type RoutineMeta } from "./routines.ts";
 import { addDays, isoSeconds, localIsoWithOffset, localToday, TIMEZONE, zonedToUtc } from "./time.ts";
 
@@ -31,25 +34,30 @@ export function nextOccurrences(cron: string, timezone: string, now: Date): Date
   return occurrences;
 }
 
+export async function scheduleReminder(reminder: RecurringReminder, now = new Date()): Promise<number> {
+  let count = 0;
+  for (const scheduledAt of nextOccurrences(reminder.cron, reminder.timezone, now)) {
+    const iso = isoSeconds(scheduledAt);
+    const { conflict } = await enqueue(
+      "trigger",
+      { recurring_reminder_id: reminder.id, user_id: reminder.userId, scheduled_at: iso },
+      { scheduledAt, uniqueKey: `trigger:${reminder.id}:${iso}` },
+    );
+    if (!conflict) count += 1;
+  }
+  return count;
+}
+
 export async function scheduleReminders(now = new Date()): Promise<number> {
   const log = logger("SchedulerWorker");
   log.info(`SchedulerWorker: scheduling triggers for next ${SCHEDULE_WINDOW_HOURS} hours`);
   let count = 0;
   for (const reminder of await listEnabledReminders()) {
-    const occurrences = nextOccurrences(reminder.cron, reminder.timezone, now);
-    if (occurrences.length === 0 && !validCron(reminder.cron, reminder.timezone)) {
+    if (!validCron(reminder.cron, reminder.timezone)) {
       log.error(`SchedulerWorker: invalid cron expression for ${reminder.name}`);
       continue;
     }
-    for (const scheduledAt of occurrences) {
-      const iso = isoSeconds(scheduledAt);
-      const { conflict } = await enqueue(
-        "trigger",
-        { recurring_reminder_id: reminder.id, user_id: reminder.userId, scheduled_at: iso },
-        { scheduledAt, uniqueKey: `trigger:${reminder.id}:${iso}` },
-      );
-      if (!conflict) count += 1;
-    }
+    count += await scheduleReminder(reminder, now);
   }
   log.info(`SchedulerWorker: scheduled ${count} new trigger jobs`);
   return count;
@@ -160,6 +168,14 @@ async function scheduleFirmowid(
       log.debug(`${name}: skipping ${connection.userId}: ${reason}`);
       result.skipped.push({ user: who, reason });
     };
+    if (!(await isEnabled(connection.userId, "firmowid_checkins"))) {
+      skip("turned off");
+      continue;
+    }
+    if (await isAbsent(connection.userId, date)) {
+      skip(`away on ${date}`);
+      continue;
+    }
     const token = await ensureValidToken(connection);
     if (!token.ok) {
       skip(`token: ${token.error}`);
