@@ -4,6 +4,7 @@ import { TASK_KIND } from "../agent/context.ts";
 import type { AgentTask, AgentTaskUpdate, User } from "../db/schema.ts";
 import { agentRuntime } from "../inngest/runtime.ts";
 import { logger } from "../log.ts";
+import { readOnlyAccess } from "../memory/access.ts";
 import { deliverProactive, userAuth } from "../proactive.ts";
 import { taskThreadKey } from "../proactive-bindings.ts";
 import { formatLocal } from "../time.ts";
@@ -133,7 +134,12 @@ export async function runTaskCheck(taskId: string): Promise<void> {
     final,
     language: (await channelLanguage(task.channelId)).name,
   });
-  const access = { taskId: task.id, readableLevels: task.readableLevels, writeAccess: task.writeAccess };
+  const fallback = task.readableLevels.length > 0 && task.writeAccess.length > 0 ? null : await readOnlyAccess(owner.id, task.channelId);
+  const access = {
+    taskId: task.id,
+    readableLevels: task.readableLevels.length > 0 ? task.readableLevels : fallback!.readableLevels,
+    writeAccess: task.writeAccess.length > 0 ? task.writeAccess : fallback!.writeAccess,
+  };
   if (task.threadTs) {
     await agentRuntime().startHeadless(
       `task-check:${task.id}:${task.checks}`,

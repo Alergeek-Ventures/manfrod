@@ -5,6 +5,7 @@ import { agentRuntime, type HandoffAuth } from "../inngest/runtime.ts";
 import { listOfficeAccessLog } from "../kalafiornia.ts";
 import { logger } from "../log.ts";
 import { builtinProviders, ensureValidToken, getConnection } from "../mcp/index.ts";
+import { readOnlyAccess } from "../memory/access.ts";
 import { getRecurringReminder } from "../memory/reminders.ts";
 import { continueProactive, deliverProactive } from "../proactive.ts";
 import { RECURRING_KEY_PREFIX } from "../proactive-limits.ts";
@@ -83,13 +84,21 @@ async function runOneTimeTrigger(args: Record<string, string>) {
   );
 }
 
-async function skillRunnerAuth(): Promise<HandoffAuth> {
+async function skillRunnerAuth(channelId: string): Promise<HandoffAuth> {
   const id = await systemUserId("system:skill-runner", "Skill Runner", "skill-runner@system.manfrod");
+  const access = await readOnlyAccess(id, channelId);
   return {
     authenticator: "manfrod",
     principalType: "service",
     principalId: id,
-    attributes: { userId: id, slackUserId: "system:skill-runner", kind: "skill_channel" },
+    attributes: {
+      userId: id,
+      slackUserId: "system:skill-runner",
+      kind: "skill_channel",
+      channelId,
+      readableLevels: access.readableLevels,
+      writeAccess: access.writeAccess,
+    },
   };
 }
 
@@ -107,7 +116,7 @@ export async function runSkill(skillName: string, userId: string | null, titleSo
       throw new JobError("missing_channel");
     }
     await agentRuntime().sendToSlack({ channelId: skill.channel }, skill.body, {
-      ...(await skillRunnerAuth()),
+      ...(await skillRunnerAuth(skill.channel)),
     });
     log.info(`SkillRunner: '${skillName}' started`);
     return;

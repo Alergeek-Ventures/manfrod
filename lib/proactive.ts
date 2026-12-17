@@ -7,6 +7,7 @@ import { db, tables } from "./db/index.ts";
 import { EVENTS, sendEvent } from "./inngest/client.ts";
 import { agentRuntime, type HandoffAuth } from "./inngest/runtime.ts";
 import { logger } from "./log.ts";
+import { readOnlyAccess } from "./memory/access.ts";
 import { RECURRING_KEY_PREFIX, THREAD_REUSE_DAYS } from "./proactive-limits.ts";
 import { deleteMessage, post } from "./slack/api.ts";
 
@@ -105,15 +106,32 @@ export async function keyedThread(channel: string, key: string): Promise<string 
   return row?.threadTs ?? null;
 }
 
+async function withAccess(userId: string, channelId: string, options: ProactiveOptions): Promise<ProactiveOptions> {
+  const attrs = options.attributes ?? {};
+  const hasRead = Array.isArray(attrs.readableLevels) && attrs.readableLevels.length > 0;
+  const hasWrite = Array.isArray(attrs.writeAccess) && attrs.writeAccess.length > 0;
+  if (hasRead && hasWrite) return options;
+  const resolved = await readOnlyAccess(userId, channelId);
+  return {
+    ...options,
+    attributes: {
+      ...attrs,
+      readableLevels: hasRead ? attrs.readableLevels : resolved.readableLevels,
+      writeAccess: hasWrite ? attrs.writeAccess : resolved.writeAccess,
+    },
+  };
+}
+
 export async function deliverProactive(userId: string, prompt: string, options: ProactiveOptions = {}): Promise<ProactiveResult> {
   const user = await getUser(userId);
   if (!user?.slackDmChannelId) return { ok: false, error: "no_dm_channel" };
   const channelId = user.slackDmChannelId;
   const threadTs = options.key ? await keyedThread(channelId, options.key) : null;
+  const withLevels = await withAccess(userId, channelId, options);
   await agentRuntime().sendToSlack(
     threadTs ? { channelId, threadTs } : { channelId },
     prompt,
-    proactiveAuth(userId, user.slackId, { channelId, threadTs }, { ...options, titleSource: options.titleSource ?? prompt }),
+    proactiveAuth(userId, user.slackId, { channelId, threadTs }, { ...withLevels, titleSource: withLevels.titleSource ?? prompt }),
   );
   return { ok: true };
 }
@@ -127,7 +145,8 @@ export async function continueProactive(
   const continued = { ...options, capped: false };
   const user = await getUser(userId);
   if (!user?.slackDmChannelId || user.slackDmChannelId !== thread.channelId) return deliverProactive(userId, prompt, continued);
-  await agentRuntime().sendToSlack(thread, prompt, proactiveAuth(userId, user.slackId, thread, continued));
+  const withLevels = await withAccess(userId, thread.channelId, continued);
+  await agentRuntime().sendToSlack(thread, prompt, proactiveAuth(userId, user.slackId, thread, withLevels));
   return { ok: true };
 }
 
