@@ -165,7 +165,7 @@ export async function upsertAbsence(input: UpsertAbsenceInput): Promise<UpsertAb
         ),
       );
     }
-    const mergedAccess = [...new Set([...kept.access, ...access])];
+    const mergedAccess = [...new Set([...overlapping.flatMap((row) => row.access), ...access])];
     const [updated] = await tx
       .update(absences)
       .set({

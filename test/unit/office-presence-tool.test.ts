@@ -4,15 +4,16 @@ const people = vi.hoisted(() => ({ resolvePerson: vi.fn() }));
 const presence = vi.hoisted(() => ({ setPresence: vi.fn(async () => ({})), clearPresence: vi.fn(async () => true) }));
 const absences = vi.hoisted(() => ({
   formatAbsenceRange: (start: string, end: string) => (start === end ? start : `${start}..${end}`),
-  overlappingAbsences: vi.fn(async () => [] as { startDate: string; endDate: string }[]),
+  overlappingAbsences: vi.fn(async () => [] as { startDate: string; endDate: string; details?: string }[]),
   upsertAbsence: vi.fn(async () => ({ absence: { id: "a1" }, outcome: "created", freedDesks: [], refreshedPlans: [] })),
 }));
+const desks = vi.hoisted(() => ({ cancelReservationsForDate: vi.fn(async () => [] as string[]) }));
 const accounts = vi.hoisted(() => ({ role: "user" }));
 
 vi.mock("../../lib/people.ts", () => people);
 vi.mock("../../lib/office/presence.ts", () => presence);
 vi.mock("../../lib/absences.ts", () => absences);
-vi.mock("../../lib/desks.ts", () => ({ cancelReservationsForDate: async () => [] }));
+vi.mock("../../lib/desks.ts", () => desks);
 vi.mock("../../agent/lib/desk-plan.ts", () => ({ refreshNote: async () => "" }));
 vi.mock("../../lib/accounts.ts", () => ({
   getUser: async (id: string) => ({ id, slackId: "UNAT", name: "Natalia", role: accounts.role }),
@@ -89,6 +90,26 @@ describe("set-office-presence", () => {
       access: ["internal"],
       source: "office_presence",
     });
+  });
+
+  it("keeps a longer recorded absence untouched and still releases the desk when leave falls inside it", async () => {
+    absences.overlappingAbsences.mockResolvedValueOnce([{ startDate: "2026-12-21", endDate: "2026-12-25", details: "urlop świąteczny" }]);
+    desks.cancelReservationsForDate.mockResolvedValueOnce(["A1"]);
+    const out = await tool.execute({ dates: ["2026-12-23"], status: "leave" }, ctx());
+    expect(absences.upsertAbsence).not.toHaveBeenCalled();
+    expect(desks.cancelReservationsForDate).toHaveBeenCalledWith("natalia", "2026-12-23");
+    expect(out).toContain("A1 (2026-12-23)");
+  });
+
+  it("extends partially overlapping absences and keeps their details when no note is given", async () => {
+    absences.overlappingAbsences.mockResolvedValueOnce([
+      { startDate: "2026-12-18", endDate: "2026-12-21", details: "urlop świąteczny" },
+      { startDate: "2026-12-23", endDate: "2026-12-28", details: "wyjazd" },
+    ]);
+    await tool.execute({ dates: ["2026-12-21", "2026-12-22", "2026-12-23"], status: "leave" }, ctx());
+    expect(absences.upsertAbsence).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ startDate: "2026-12-18", endDate: "2026-12-28", details: "urlop świąteczny; wyjazd" }),
+    );
   });
 
   it("warns on clear when an overlapping absence remains", async () => {

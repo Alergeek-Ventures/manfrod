@@ -72,12 +72,23 @@ export default defineManfrodTool({
     if (status === "leave") {
       const freed: string[] = [];
       for (const range of contiguousRanges(days)) {
+        const existing = await overlappingAbsences(target.id, range.startDate, range.endDate);
+        const fullyCovered = existing.some((row) => row.startDate <= range.startDate && row.endDate >= range.endDate);
+        if (fullyCovered) {
+          for (const date of days.filter((day) => day >= range.startDate && day <= range.endDate)) {
+            freed.push(...(await cancelReservationsForDate(target.id, date)).map((label) => `${label} (${date})`));
+          }
+          continue;
+        }
+        const startDate = [range.startDate, ...existing.map((row) => row.startDate)].sort()[0];
+        const endDate = [range.endDate, ...existing.map((row) => row.endDate)].sort().at(-1)!;
+        const preservedDetails = [...new Set(existing.map((row) => row.details.trim()).filter(Boolean))].join("; ");
         const result = await upsertAbsence({
           userId: target.id,
-          startDate: range.startDate,
-          endDate: range.endDate,
+          startDate,
+          endDate,
           kind: "off",
-          details: trimmedNote ?? "",
+          details: trimmedNote ?? preservedDetails,
           access: ["internal"],
           source: "office_presence",
         });
