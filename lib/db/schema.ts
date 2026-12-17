@@ -1,5 +1,7 @@
 import {
   account,
+  assistantMcpCalls,
+  assistantMcpTokens,
   agentSecrets,
   agentSettings,
   agentTasks,
@@ -103,3 +105,5 @@ export type GithubRepository = typeof githubRepositories.$inferSelect;
 export type GithubAccount = typeof githubAccounts.$inferSelect;
 export type GithubCommit = typeof githubCommits.$inferSelect;
 export type WelcomeMessage = typeof welcomeMessages.$inferSelect;
+export type AssistantMcpToken = typeof assistantMcpTokens.$inferSelect;
+export type AssistantMcpCall = typeof assistantMcpCalls.$inferSelect;

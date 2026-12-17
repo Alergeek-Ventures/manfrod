@@ -132,3 +132,21 @@ describe("memory searches in a rehearsal", () => {
     expect(seen.searches.map((options) => options.audit)).toEqual([false, true]);
   });
 });
+
+describe("notes for a personal assistant's MCP call", () => {
+  it("get the DM treatment only with a DM channel", async () => {
+    const notes = (await import("../../agent/memory/notes.ts")).default as unknown as {
+      provider: { recall: Record<string, (ctx: unknown) => Promise<unknown>> };
+    };
+    await notes.provider.recall["turn.started"](ctxFor("assistant_mcp", { channelId: "D123" }));
+    await notes.provider.recall["turn.started"](ctxFor("assistant_mcp", { channelId: "C123" }));
+    await notes.provider.recall["turn.started"](ctxFor("proactive", { channelId: "D123" }));
+    expect(seen.noteContext.map((args) => args[4])).toEqual([true, false, false]);
+  });
+
+  it("gets the DM system prompt with the person's soul", async () => {
+    const prompt = await promptFor("assistant_mcp", { channelId: "D123" });
+    expect(seen.souls).toBe(1);
+    expect(prompt).toContain("This is a private direct message (DM) with this person");
+  });
+});

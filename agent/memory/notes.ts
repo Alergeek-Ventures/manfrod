@@ -3,6 +3,7 @@ import { logger } from "../../lib/log.ts";
 import { projectIdForChannel } from "../../lib/memory/access.ts";
 import { getNoteContext } from "../../lib/memory/search.ts";
 import { toolCtx } from "../../lib/agent/context.ts";
+import { ASSISTANT_MCP_KIND } from "../../lib/assistant-mcp/constants.ts";
 import { isDmSession } from "../../lib/agent/system-prompt.ts";
 import { isRehearsal } from "../../lib/rehearsal/guard.ts";
 
@@ -36,7 +37,8 @@ export default defineMemory({
         try {
           const projectId = tool.msgCtx.channel ? await projectIdForChannel(tool.msgCtx.channel) : null;
           const rehearsal = isRehearsal(tool.kind);
-          const dm = isDmSession(tool.sessionKey) || (rehearsal && (tool.msgCtx.channel?.startsWith("D") ?? false));
+          const dmChannel = tool.msgCtx.channel?.startsWith("D") ?? false;
+          const dm = isDmSession(tool.sessionKey) || ((rehearsal || tool.kind === ASSISTANT_MCP_KIND) && dmChannel);
           const notes = await getNoteContext(tool.userId, tool.readableLevels, query, projectId, dm, tool.sessionKey, !rehearsal);
           return notes === "" ? null : { messages: [{ id: "note-context", content: `[Note context]\n${notes}` }] };
         } catch (error) {

@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { createToken, revokeToken } from "@/lib/assistant-mcp/tokens.ts";
 import { disconnectAccount as disconnectGithub } from "@/lib/github/accounts.ts";
 import { disconnect as disconnectKalafiornia, loginWithPin, requestPin } from "@/lib/kalafiornia.ts";
 import {
@@ -111,4 +112,19 @@ export async function githubDisconnect(): Promise<ActionResult> {
   if (!(await disconnectGithub(user.id))) return { ok: false, message: "GitHub is not connected" };
   revalidatePath("/integrations");
   return { ok: true, message: "GitHub disconnected" };
+}
+
+export async function createAssistantToken(name: string): Promise<ActionResult & { token?: string }> {
+  const user = await requireUser();
+  const created = await createToken(user.id, name);
+  if (!created.ok) return { ok: false, message: created.error };
+  revalidatePath("/integrations");
+  return { ok: true, message: "Token created", token: created.token };
+}
+
+export async function revokeAssistantToken(id: string): Promise<ActionResult> {
+  const user = await requireUser();
+  if (!(await revokeToken(user.id, id))) return { ok: false, message: "Token not found" };
+  revalidatePath("/integrations");
+  return { ok: true, message: "Token revoked" };
 }
