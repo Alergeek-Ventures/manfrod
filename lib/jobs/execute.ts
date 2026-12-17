@@ -82,7 +82,12 @@ async function runOneTimeTrigger(args: Record<string, string>) {
     args.user_id,
     args.prompt,
     args.trigger_id,
-    { kind: "trigger", key: `trigger:${args.trigger_id}`, capped: false },
+    {
+      kind: "trigger",
+      key: `trigger:${args.trigger_id}`,
+      capped: false,
+      ...(args.job_reminder_id ? { attributes: { recurringReminderId: args.job_reminder_id } } : {}),
+    },
     thread,
   );
 }

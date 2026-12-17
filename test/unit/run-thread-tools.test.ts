@@ -166,6 +166,12 @@ describe("thread-bound tools in a run Manfrod started", () => {
     expect(mocks.addPendingBinding).toHaveBeenCalledWith("s1:turn-1", { jobId: 99 });
   });
 
+  it("schedule-followup-check carries the recurring job it was scheduled from", async () => {
+    await followup.execute({ instructions: "check again", at: future }, ctx({ kind: "trigger", ...PROACTIVE, recurringReminderId: "r1" }));
+    expect(mocks.enqueue.mock.calls[0][1]).toMatchObject({ job_reminder_id: "r1" });
+    expect(mocks.enqueue.mock.calls[0][1].recurring_reminder_id).toBeUndefined();
+  });
+
   it("schedule-followup-check uses a conversation's thread", async () => {
     await followup.execute({ instructions: "check again", at: future }, ctx({ kind: "slack", threadTs: "5.1" }));
     expect(mocks.enqueue.mock.calls[0][1]).toMatchObject({ dm_channel_id: "D1", dm_thread_ts: "5.1" });

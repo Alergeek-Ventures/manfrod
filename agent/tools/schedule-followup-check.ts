@@ -47,6 +47,7 @@ export default defineManfrodTool({
         trigger_id: `followup_${shortHash(`${instructions}|${scheduledAt.toISOString()}`)}`,
         user_id: ctx.userId,
         ...thread.args,
+        ...(ctx.recurringReminderId ? { job_reminder_id: ctx.recurringReminderId } : {}),
       },
       { scheduledAt },
     );

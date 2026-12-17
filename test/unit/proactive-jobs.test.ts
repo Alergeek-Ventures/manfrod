@@ -61,6 +61,16 @@ describe("jobs Manfrod runs on its own", () => {
     expect(mocks.deliverProactive).toHaveBeenCalledWith("franek", "przerwa", { kind: "trigger", key: "trigger:t2", capped: false });
   });
 
+  it("gives a follow-up scheduled from a recurring job that job's records", async () => {
+    await executeJob(job("trigger", { trigger_id: "t3", user_id: "franek", prompt: "check", job_reminder_id: "r1" }));
+    expect(mocks.deliverProactive).toHaveBeenCalledWith("franek", "check", {
+      kind: "trigger",
+      key: "trigger:t3",
+      capped: false,
+      attributes: { recurringReminderId: "r1" },
+    });
+  });
+
   it("keeps a follow-up in its DM thread under the trigger's key", async () => {
     await executeJob(job("trigger", { trigger_id: "t1", user_id: "franek", prompt: "check", dm_channel_id: "D1", dm_thread_ts: "5.1" }));
     expect(mocks.continueProactive).toHaveBeenCalledWith(
