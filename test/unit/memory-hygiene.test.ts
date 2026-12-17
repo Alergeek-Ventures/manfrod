@@ -94,15 +94,16 @@ describe("fitContext and buildContext", () => {
         content: "Konrad uses 60% of Claude quota.",
         insertedAt: new Date("2026-11-10T10:00:00Z"),
         updatedAt: new Date("2026-12-05T12:00:00Z"),
+        contentUpdatedAt: null,
       },
     ] as unknown as Node[];
 
     const { lines } = fitContext(sample);
-    expect(lines).toEqual(["- [n1] (2026-12-05) Konrad uses 60% of Claude quota."]);
+    expect(lines).toEqual(["- [n1] (2026-11-10) Konrad uses 60% of Claude quota."]);
     const built = buildContext(sample);
     expect(built).toContain("saved date");
     expect(built).toContain("older notes may be outdated");
-    expect(built).toContain("(2026-12-05)");
+    expect(built).toContain("(2026-11-10)");
   });
 });
 

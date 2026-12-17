@@ -6,6 +6,7 @@ import { logger } from "../log.ts";
 import { embed, rerank } from "../voyage.ts";
 import { accessOverlaps } from "./access.ts";
 import { getSoulAnchor } from "./nodes.ts";
+import { noteDate } from "./note-date.ts";
 import { expand } from "./query-expander.ts";
 
 const { nodes, links } = tables;
@@ -301,20 +302,13 @@ export function recordMemoryContext(attrs: {
   });
 }
 
-function formatNodeDate(node: Pick<Node, "insertedAt" | "updatedAt">): string | null {
-  const stamped = node.updatedAt ?? node.insertedAt;
-  if (!stamped) return null;
-  return stamped instanceof Date ? stamped.toISOString().slice(0, 10) : String(stamped).slice(0, 10);
-}
-
 export function fitContext(items: Node[], budget = NOTE_CONTEXT_CHARS): { lines: string[]; notes: Node[] } {
   const lines: string[] = [];
   const notes: Node[] = [];
   let used = 0;
   for (const node of items) {
     const content = node.content.length > NOTE_CHARS ? `${node.content.slice(0, NOTE_CHARS)}…` : node.content;
-    const date = formatNodeDate(node);
-    const line = date ? `- [${node.id}] (${date}) ${content}` : `- [${node.id}] ${content}`;
+    const line = `- [${node.id}] (${noteDate(node)}) ${content}`;
     if (used + line.length > budget) break;
     lines.push(line);
     notes.push(node);

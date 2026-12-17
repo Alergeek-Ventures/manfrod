@@ -165,10 +165,9 @@ export async function markProcessedAccessible(readableLevels: string[], nodeId: 
 
 export type NodeUpdate = Partial<Pick<Node, "content" | "embedding" | "projectId" | "processedAt" | "access" | "conversationId">>;
 
-async function applyUpdate(node: Node, attrs: NodeUpdate, eventUserId: string | null): Promise<Node> {
+async function applyUpdate(node: Node, attrs: NodeUpdate & { contentUpdatedAt?: Date }, eventUserId: string | null): Promise<Node> {
   validateNode(attrs.content, attrs.access);
-  const changes =
-    attrs.content === undefined ? { ...attrs, updatedAt: nowSeconds() } : { ...attrs, timeCheckedAt: null, updatedAt: nowSeconds() };
+  const changes = attrs.content === undefined ? attrs : { ...attrs, timeCheckedAt: null };
   const [updated] = await db.update(nodes).set(changes).where(eq(nodes.id, node.id)).returning();
   emit("memory_node_updated", {
     userId: eventUserId,
@@ -195,7 +194,8 @@ export async function updateNodeAs(actor: Actor, nodeId: string, attrs: NodeUpda
   const node = await getNodeAccessible(actor.readableLevels, nodeId);
   if (!node) return { ok: false, error: "not_found" };
   if (!canModify(node, actor)) return { ok: false, error: "forbidden" };
-  const updated = await applyUpdate(node, attrs, actor.userId);
+  const edited = attrs.content !== undefined && attrs.content !== node.content;
+  const updated = await applyUpdate(node, edited ? { ...attrs, contentUpdatedAt: nowSeconds() } : attrs, actor.userId);
   return { ok: true, node: updated };
 }
 
@@ -379,7 +379,7 @@ export async function getTimeBoundNodesByAccess(access: string[], opts: { limit?
         or(isNull(nodes.timeCheckedAt), lt(nodes.timeCheckedAt, recheckAfter)),
       ),
     )
-    .orderBy(pastDateFirst, sql`${nodes.timeCheckedAt} NULLS FIRST`, sql`RANDOM()`)
+    .orderBy(sql`${nodes.timeCheckedAt} NULLS FIRST`, pastDateFirst, sql`RANDOM()`)
     .limit(opts.limit ?? 40);
 }
 

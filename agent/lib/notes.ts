@@ -1,13 +1,12 @@
-import type { Node } from "../../lib/db/schema.ts";
 import { projectIdForChannel } from "../../lib/memory/access.ts";
 import { findProject } from "../../lib/memory/projects.ts";
-import { dateIsoInZone, isValidIsoDate, zonedToUtc } from "../../lib/time.ts";
+import { isValidIsoDate, zonedToUtc } from "../../lib/time.ts";
 import { type MsgCtx } from "../../lib/../lib/agent/context.ts";
 
 export const PROJECT_DOC =
   "Project name or slug to scope results to (use list-projects to confirm/disambiguate first if unsure). Omit to use the current channel's project, if this channel is mapped to one — otherwise no project scoping is applied.";
 
-export const noteDate = (node: Node) => dateIsoInZone(node.insertedAt);
+export { noteDate } from "../../lib/memory/note-date.ts";
 
 export const unknownProject = (name: string | undefined) => `Nie znalazłem projektu "${name}" — sprawdź listę przez list-projects.`;
 
