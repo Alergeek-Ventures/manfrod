@@ -9,6 +9,8 @@ export const NUDGE_KINDS = {
   absence: "po zgłoszeniu urlopu: propozycje typu wniosek w Firmowidzie, zwolnienie biurek, info na kanałach projektów",
   weekly: "piątkowe podsumowanie tygodnia (godziny w Firmowidzie) i zapowiedź następnego",
   hours: "o 19 w dzień roboczy: brakujące godziny w Firmowidzie i propozycje, co wpisać",
+  firmowid_checkins:
+    "poranne pytanie, nad czym pracujesz, gdy nie masz sesji w Firmowidzie, i przypomnienie o niezamkniętej sesji po pracy",
   requests: "wiadomości prywatne w imieniu innych osób albo w sprawie zadań, które ktoś zlecił Manfrodowi (np. zbieranie odpowiedzi)",
 } as const;
 
