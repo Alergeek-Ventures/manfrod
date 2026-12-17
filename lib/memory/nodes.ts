@@ -165,7 +165,7 @@ export async function markProcessedAccessible(readableLevels: string[], nodeId: 
 
 export type NodeUpdate = Partial<Pick<Node, "content" | "embedding" | "projectId" | "processedAt" | "access" | "conversationId">>;
 
-async function applyUpdate(node: Node, attrs: NodeUpdate, eventUserId: string | null): Promise<Node> {
+async function applyUpdate(node: Node, attrs: NodeUpdate & { contentUpdatedAt?: Date }, eventUserId: string | null): Promise<Node> {
   validateNode(attrs.content, attrs.access);
   const changes = attrs.content === undefined ? attrs : { ...attrs, timeCheckedAt: null };
   const [updated] = await db.update(nodes).set(changes).where(eq(nodes.id, node.id)).returning();
@@ -185,6 +185,18 @@ export async function updateNode(userId: string, nodeId: string, attrs: NodeUpda
 export async function updateNodeAccessible(readableLevels: string[], nodeId: string, attrs: NodeUpdate): Promise<Node | null> {
   const node = await getNodeAccessible(readableLevels, nodeId);
   return node ? applyUpdate(node, attrs, node.userId) : null;
+}
+
+export type UpdateResult = { ok: true; node: Node } | { ok: false; error: "not_found" | "soul" | "forbidden" };
+
+export async function updateNodeAs(actor: Actor, nodeId: string, attrs: NodeUpdate): Promise<UpdateResult> {
+  if (await isSoul(nodeId)) return { ok: false, error: "soul" };
+  const node = await getNodeAccessible(actor.readableLevels, nodeId);
+  if (!node) return { ok: false, error: "not_found" };
+  if (!canModify(node, actor)) return { ok: false, error: "forbidden" };
+  const edited = attrs.content !== undefined && attrs.content !== node.content;
+  const updated = await applyUpdate(node, edited ? { ...attrs, contentUpdatedAt: nowSeconds() } : attrs, actor.userId);
+  return { ok: true, node: updated };
 }
 
 export type DeleteResult = { ok: true; node: Node } | { ok: false; error: "not_found" | "soul" | "forbidden" };
@@ -339,10 +351,21 @@ const TIME_BOUND_PATTERN = String.raw`\d{4}-\d{2}-\d{2}|\m\d{1,2}[./]\d{1,2}\M|\
 
 const TIME_RECHECK_DAYS = 7;
 
+export function hasPastIsoDate(content: string, today: string): boolean {
+  const matches = content.match(/20\d{2}-\d{2}-\d{2}/g);
+  return matches !== null && matches.some((date) => date < today);
+}
+
 export async function getTimeBoundNodesByAccess(access: string[], opts: { limit?: number; minAgeDays?: number } = {}): Promise<Node[]> {
   const cutoff = new Date(Date.now() - (opts.minAgeDays ?? 1) * 86_400_000);
   const recheckAfter = new Date(Date.now() - TIME_RECHECK_DAYS * 86_400_000);
+  const today = new Date().toISOString().slice(0, 10);
   const souls = db.select({ id: users.soulNodeId }).from(users).where(isNotNull(users.soulNodeId));
+  const pastDateFirst = sql`CASE WHEN EXISTS (
+    SELECT 1
+    FROM regexp_matches(${nodes.content}, '20[0-9]{2}-[0-9]{2}-[0-9]{2}', 'g') AS m(d)
+    WHERE m.d[1] < ${today}
+  ) THEN 0 ELSE 1 END`;
   return db
     .select()
     .from(nodes)
@@ -356,7 +379,7 @@ export async function getTimeBoundNodesByAccess(access: string[], opts: { limit?
         or(isNull(nodes.timeCheckedAt), lt(nodes.timeCheckedAt, recheckAfter)),
       ),
     )
-    .orderBy(sql`${nodes.timeCheckedAt} NULLS FIRST`, sql`RANDOM()`)
+    .orderBy(sql`${nodes.timeCheckedAt} NULLS FIRST`, pastDateFirst, sql`RANDOM()`)
     .limit(opts.limit ?? 40);
 }
 

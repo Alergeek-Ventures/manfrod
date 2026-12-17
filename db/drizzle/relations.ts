@@ -1,5 +1,5 @@
 import { relations } from "drizzle-orm/relations";
-import { conversations, nodes, projects, users, recurringReminders, links, auditEvents, messages, desks, deskReservations, officeLayouts, officeMembers, officePresence, officeVisits, deskPlans, projectMemberships, facts, mcpCustomProviders, googleIdentities, userTokens, channelMappings, mcpConnections, usageDailyRollups, activityDailyRollups, threadKicks, messageFeedback, kalafiorniaConnections, projectLinearConnections, linearInstallations, agentSecrets, session, account, selfReviewCases, selfReviewFindings, nudgeDeliveries, nudgePreferences } from "./schema";
+import { conversations, nodes, projects, users, recurringReminders, links, auditEvents, messages, desks, deskReservations, officeLayouts, officeMembers, officePresence, officeVisits, deskPlans, projectMemberships, facts, mcpCustomProviders, googleIdentities, userTokens, channelMappings, mcpConnections, usageDailyRollups, activityDailyRollups, threadKicks, messageFeedback, kalafiorniaConnections, projectLinearConnections, linearInstallations, agentSecrets, session, account, selfReviewCases, selfReviewFindings, nudgeDeliveries, nudgePreferences, absences, holidayPlans } from "./schema";
 
 export const nodesRelations = relations(nodes, ({one, many}) => ({
 	conversation: one(conversations, {
@@ -45,6 +45,8 @@ export const projectsRelations = relations(projects, ({many}) => ({
 export const usersRelations = relations(users, ({one, many}) => ({
 	nudgeDeliveries: many(nudgeDeliveries),
 	nudgePreferences: many(nudgePreferences),
+	absences: many(absences),
+	holidayPlans: many(holidayPlans),
 	nodes: many(nodes, {
 		relationName: "nodes_userId_users_id"
 	}),
@@ -347,6 +349,20 @@ export const nudgeDeliveriesRelations = relations(nudgeDeliveries, ({one}) => ({
 export const nudgePreferencesRelations = relations(nudgePreferences, ({one}) => ({
 	user: one(users, {
 		fields: [nudgePreferences.userId],
+		references: [users.id]
+	}),
+}));
+
+export const absencesRelations = relations(absences, ({one}) => ({
+	user: one(users, {
+		fields: [absences.userId],
+		references: [users.id]
+	}),
+}));
+
+export const holidayPlansRelations = relations(holidayPlans, ({one}) => ({
+	user: one(users, {
+		fields: [holidayPlans.userId],
 		references: [users.id]
 	}),
 }));

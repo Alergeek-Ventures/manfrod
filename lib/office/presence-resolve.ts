@@ -16,12 +16,17 @@ export interface LeaveRequest {
   reason: string | null;
 }
 
+export interface AbsenceSignal {
+  kind: "off" | "working_away";
+  details?: string;
+}
+
 export interface PresenceSignals {
   date: string;
   today: string;
   explicit?: { status: StatedStatus; source: string; note: string | null } | null;
   leaveRequests?: LeaveRequest[];
-  absences?: string[];
+  absences?: AbsenceSignal[];
   visit?: { note: string } | null;
   sessionDays?: SessionDay[];
   reservedThatDay?: boolean;
@@ -55,7 +60,6 @@ const CONFIDENCE = {
 
 const DROPPED_LEAVE = /reject|declin|cancel|withdraw|odrzu|anulo|wycof/i;
 const APPROVED_LEAVE = /approv|accept|zaakcept|zatwierdz/i;
-const WORKING_AWAY = /pracuje poza biurem/i;
 const REMOTE_CATEGORY = /remote|zdaln/i;
 
 const WEEKDAYS_PLURAL = ["w niedziele", "w poniedziałki", "we wtorki", "w środy", "w czwartki", "w piątki", "w soboty"];
@@ -94,9 +98,9 @@ function fromLeave(date: string, requests: LeaveRequest[]): PresenceResolution |
   return result("leave", confidence, "firmowid_leave", approved ? "urlop w Firmowidzie" : "wniosek urlopowy w Firmowidzie");
 }
 
-function fromAbsence(absences: string[]): PresenceResolution | null {
+function fromAbsence(absences: AbsenceSignal[]): PresenceResolution | null {
   if (absences.length === 0) return null;
-  if (absences.every((absence) => WORKING_AWAY.test(absence)))
+  if (absences.every((absence) => absence.kind === "working_away"))
     return result("remote", CONFIDENCE.absence, "absence", "pracuje poza biurem (zapisana nieobecność)");
   return result("leave", CONFIDENCE.absence, "absence", "zapisana nieobecność");
 }

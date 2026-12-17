@@ -11,7 +11,6 @@ export const MEMORY_ACTIONS = [
   "create_absence",
   "create_visit",
   "set_presence",
-  "create_meeting",
   "flag_sensitive",
   "ask_human",
 ] as const;
@@ -40,7 +39,6 @@ const SECTION_ACTIONS: Record<string, MemoryAction> = {
   CREATE_ABSENCE: "create_absence",
   CREATE_VISIT: "create_visit",
   SET_PRESENCE: "set_presence",
-  CREATE_MEETING: "create_meeting",
   CREATE_MEMORY: "create_memory",
   FLAG_SENSITIVE: "flag_sensitive",
   ASK_HUMAN: "ask_human",

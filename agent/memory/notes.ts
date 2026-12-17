@@ -29,7 +29,7 @@ export default defineMemory({
     recall: {
       async "turn.started"(ctx) {
         const tool = toolCtx(ctx);
-        if (!tool.userId || tool.kind === "skill_channel") return null;
+        if (!tool.userId || tool.kind === "skill_channel" || tool.kind === "trigger") return null;
         const text = inputText(ctx.turn?.input);
         if (text.trim() === "") return null;
         const query = text.length > NOTE_QUERY_CHARS ? text.slice(-NOTE_QUERY_CHARS) : text;

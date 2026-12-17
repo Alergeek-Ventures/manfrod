@@ -8,17 +8,15 @@ description: Records, cancels and looks up vacations/absences for the user or te
 ## Recording an absence
 User says they will be absent/on vacation/off/unavailable on any date, even in
 passing (e.g. while asking about letting a client or the team know) → call
-`report-vacation` with the dates first. Confirm briefly only after it returned
-its result in this reply: its normal result means you took the absence down
-and the background memory saves it shortly, so say you noted it, never that it
-is already saved or shared. When it returns "Nothing saved yet" or an error,
-follow what it says instead of confirming. You can't email, call or reach
-clients outside Slack, so don't offer that; telling a client is up to the
-person. Do NOT ask the user about visibility for clients. The background
-memory records the absence and decides on its own whether to propose sharing with all clients
-(external/all), showing standard Accept/Deny buttons. `report-vacation` only
-flags the message — the actual write is done by the background memory, so
-never claim it is already stored "for all clients".
+`report-vacation` with the dates first. It saves the absence immediately,
+releases overlapping desk bookings, refreshes posted desk plans, and when
+appropriate posts the client-visibility prompt in the thread. Confirm briefly
+only after it returns its result. When it returns "Nothing saved yet" or an
+error, follow what it says instead of confirming. You can't email, call or
+reach clients outside Slack, so don't offer that; telling a client is up to
+the person. Do NOT ask the user about visibility for clients yourself. Never
+claim it is already shared "with all clients" unless the user approved that
+prompt.
 
 Say what kind of absence it is:
 - `working: true` when the person keeps working, just not from the office:
@@ -49,9 +47,10 @@ for a leave request on those dates; if there is one, tell them to withdraw it
 in Firmowid themselves, since you can't.
 
 ## Looking up absences
-User asks when they have vacation/leave/absence → call `list-facts` with
-prefix "absence:" FIRST, then reply based on the result. Do NOT say "I don't
-have that info" without calling the tool first.
+User asks when someone has vacation/leave/absence (or holiday plans) → call
+`list-absences` FIRST, then reply based on the result (set
+`include_holiday_plans: true` in internal channels/DMs when holiday plans are
+relevant). Do NOT say "I don't have that info" without calling the tool first.
 
 ## Naming people
 Whenever you say who is absent, use the person's full name — first name and

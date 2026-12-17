@@ -1,6 +1,5 @@
-import { getUser } from "../accounts.ts";
+import { absenceKindLabel, formatAbsenceRange, listAbsences, type AbsenceWithUser } from "../absences.ts";
 import type { User } from "../db/schema.ts";
-import { listFacts, parseDateRange } from "../facts.ts";
 import { averageTimeOfDay, fetchRecentSessions } from "../firmowid.ts";
 import { listUserReservations } from "../desks.ts";
 import { describePeriod, upcomingPeriods } from "../holidays.ts";
@@ -62,13 +61,10 @@ async function firmowidPart(person: User, monday: string, today: string, offDays
   return { text: `Firmowid sessions this week:\n${lines.join("\n")}`, sendAt };
 }
 
-async function absencesBetween(from: string, to: string) {
-  const rows: { userId: string | null; value: string }[] = [];
-  for (const fact of await listFacts("absence:", ["internal"])) {
-    const range = parseDateRange(fact.value);
-    if (range && range.from <= to && range.to >= from) rows.push({ userId: fact.setByUserId, value: fact.value });
-  }
-  return rows;
+function formatAbsence(row: AbsenceWithUser): string {
+  const range = formatAbsenceRange(row.startDate, row.endDate);
+  const label = absenceKindLabel(row.kind);
+  return row.details ? `${range} (${label}: ${row.details})` : `${range} (${label})`;
 }
 
 export async function runWeeklyWrapUps(today = localToday()): Promise<number> {
@@ -80,7 +76,7 @@ export async function runWeeklyWrapUps(today = localToday()): Promise<number> {
   const holidays = await upcomingPeriods(monday, 14);
   const periods = holidays.ok ? holidays.value : [];
   const holidayDays = new Set(periods.flatMap((entry) => entry.holidays.map((holiday) => holiday.date)));
-  const away = await absencesBetween(nextMonday, nextFriday);
+  const away = await listAbsences(["internal"], { from: nextMonday, to: nextFriday });
   let sent = 0;
   for (const person of await nudgeablePeople()) {
     try {
@@ -89,11 +85,11 @@ export async function runWeeklyWrapUps(today = localToday()): Promise<number> {
         await recordDelivery(person.id, "weekly", period, false, "Absent today.");
         continue;
       }
-      const ownAbsences = await absencesBetween(monday, nextFriday).then((rows) => rows.filter((row) => row.userId === person.id));
+      const ownAbsences = await listAbsences(["internal"], { userId: person.id, from: monday, to: nextFriday });
       const offDays = new Set(holidayDays);
       for (const row of ownAbsences) {
-        const range = parseDateRange(row.value)!;
-        for (let date = range.from; date <= range.to; date = addDays(date, 1)) offDays.add(date);
+        if (row.kind !== "off") continue;
+        for (let date = row.startDate; date <= row.endDate; date = addDays(date, 1)) offDays.add(date);
       }
       const firmowid = await firmowidPart(person, monday, today, offDays);
       if (nowSeconds < firmowid.sendAt) continue;
@@ -101,14 +97,10 @@ export async function runWeeklyWrapUps(today = localToday()): Promise<number> {
       const nextWeek = periods.filter((entry) => entry.end >= nextMonday && entry.start <= nextFriday);
       const desks = (await listUserReservations(person.id)).filter((row) => row.date >= nextMonday && row.date <= nextFriday);
       const calendar = await meetings(person.id, nextMonday, addDays(nextFriday, 1));
-      const colleagues = await Promise.all(
-        away
-          .filter((row) => row.userId && row.userId !== person.id)
-          .map(async (row) => `- ${(await getUser(row.userId!))?.name ?? "?"}: ${row.value}`),
-      );
+      const colleagues = away.filter((row) => row.userId !== person.id).map((row) => `- ${row.userName ?? "?"}: ${formatAbsence(row)}`);
       const context = [
         firmowid.text,
-        ownAbsences.length > 0 ? `Their own absences:\n${ownAbsences.map((row) => `- ${row.value}`).join("\n")}` : "",
+        ownAbsences.length > 0 ? `Their own absences:\n${ownAbsences.map((row) => `- ${formatAbsence(row)}`).join("\n")}` : "",
         nextWeek.length > 0 ? `Public holidays next week:\n${nextWeek.map(describePeriod).join("\n")}` : "",
         calendar && calendar.length > 0 ? `Their meetings next week:\n${describeMeetings(calendar)}` : "",
         desks.length > 0 ? `Their desk bookings next week:\n${desks.map((row) => `- ${row.date}: ${row.desk.label}`).join("\n")}` : "",

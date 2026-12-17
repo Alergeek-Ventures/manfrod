@@ -1,12 +1,17 @@
-import { isSystemUser, listUsers } from "./accounts.ts";
+import { and, asc, eq, gte, lte } from "drizzle-orm";
+import { isSystemUser, isUuid, listUsers } from "./accounts.ts";
+import { overlappingAbsences } from "./absences.ts";
 import { config } from "./config.ts";
-import { getFact, overlappingAbsences, setFact } from "./facts.ts";
+import { db, tables } from "./db/index.ts";
+import type { HolidayPlan } from "./db/schema.ts";
 import { isEnabled } from "./nudges/store.ts";
 import { listPublicHolidays } from "./google.ts";
 import { logger } from "./log.ts";
 import { deliverProactive } from "./proactive.ts";
-import { addDays, localToday } from "./time.ts";
+import { addDays, isValidIsoDate, localToday } from "./time.ts";
 import { routineText } from "./routines.ts";
+
+const { holidayPlans, users } = tables;
 
 export const ASK_DAYS_AHEAD = 14;
 export const RECHECK_DAYS = 3;
@@ -37,6 +42,12 @@ export interface Period {
 }
 
 export type HolidayAction = "ask" | "reask";
+export type HolidayPlanStatus = "asked" | "reasked" | "planned" | "working" | "off" | "unsure" | "declined";
+
+export interface HolidayPlanWithUser extends HolidayPlan {
+  userName: string | null;
+  userSlackId: string | null;
+}
 
 const weekday = (date: string) => new Date(`${date}T00:00:00Z`).getUTCDay();
 const isWeekend = (date: string) => weekday(date) === 0 || weekday(date) === 6;
@@ -44,7 +55,83 @@ const dayCount = (from: string, to: string) => Math.round((Date.parse(to) - Date
 const short = (date: string) => `${Number(date.slice(8, 10))}.${date.slice(5, 7)}`;
 const label = (date: string) => `${WEEKDAYS[weekday(date)]} ${short(date)}`;
 
-export const planKey = (userId: string, period: string) => `holiday-plan:${userId}:${period}`;
+export async function getHolidayPlan(userId: string, period: string): Promise<HolidayPlan | null> {
+  if (!isUuid(userId) || !isValidIsoDate(period)) return null;
+  const [row] = await db
+    .select()
+    .from(holidayPlans)
+    .where(and(eq(holidayPlans.userId, userId), eq(holidayPlans.period, period)))
+    .limit(1);
+  return row ?? null;
+}
+
+export async function upsertHolidayPlan(input: {
+  userId: string;
+  period: string;
+  status: HolidayPlanStatus;
+  note?: string | null;
+  askedOn?: string | null;
+  recheckOn?: string | null;
+}): Promise<HolidayPlan> {
+  if (!isUuid(input.userId)) throw new Error("userId must be a valid UUID");
+  if (!isValidIsoDate(input.period)) throw new Error(`Invalid date: ${input.period}`);
+  const note = input.note !== undefined ? input.note?.trim() || null : null;
+  const askedOn = input.askedOn ?? null;
+  const recheckOn = input.recheckOn ?? null;
+  const [row] = await db
+    .insert(holidayPlans)
+    .values({
+      userId: input.userId,
+      period: input.period,
+      status: input.status,
+      note,
+      askedOn,
+      recheckOn,
+    })
+    .onConflictDoUpdate({
+      target: [holidayPlans.userId, holidayPlans.period],
+      set: {
+        status: input.status,
+        note,
+        askedOn,
+        recheckOn,
+        updatedAt: new Date(),
+      },
+    })
+    .returning();
+  return row;
+}
+
+export async function listHolidayPlans(opts: { userId?: string; from?: string; to?: string } = {}): Promise<HolidayPlanWithUser[]> {
+  if (opts.userId !== undefined && !isUuid(opts.userId)) return [];
+  if (opts.from !== undefined && !isValidIsoDate(opts.from)) return [];
+  if (opts.to !== undefined && !isValidIsoDate(opts.to)) return [];
+
+  const conditions = [];
+  if (opts.userId) conditions.push(eq(holidayPlans.userId, opts.userId));
+  if (opts.from) conditions.push(gte(holidayPlans.period, opts.from));
+  if (opts.to) conditions.push(lte(holidayPlans.period, opts.to));
+
+  const query = db
+    .select({
+      plan: holidayPlans,
+      userName: users.name,
+      userSlackId: users.slackId,
+    })
+    .from(holidayPlans)
+    .leftJoin(users, eq(users.id, holidayPlans.userId));
+
+  const rows =
+    conditions.length > 0
+      ? await query.where(and(...conditions)).orderBy(asc(holidayPlans.period), asc(users.name))
+      : await query.orderBy(asc(holidayPlans.period), asc(users.name));
+
+  return rows.map((row) => ({
+    ...row.plan,
+    userName: row.userName,
+    userSlackId: row.userSlackId,
+  }));
+}
 
 export function holidayPeriods(holidays: Holiday[]): Period[] {
   const names = new Map<string, string>();
@@ -117,16 +204,15 @@ export function askBy(period: Period): string {
   return [firstWorkday, ...period.bridges.map((bridge) => bridge.days[0])].sort()[0];
 }
 
-export function nextAction(plan: string | null, today: string, deadline: string): HolidayAction | null {
+export function nextAction(plan: Pick<HolidayPlan, "status" | "recheckOn"> | null, today: string, deadline: string): HolidayAction | null {
   if (today >= deadline) return null;
   if (plan === null) return today >= addDays(deadline, -ASK_DAYS_AHEAD) ? "ask" : null;
-  const unsure = /^unsure:(\d{4}-\d{2}-\d{2})/.exec(plan);
-  return unsure && today >= unsure[1] ? "reask" : null;
+  return plan.status === "unsure" && plan.recheckOn !== null && today >= plan.recheckOn ? "reask" : null;
 }
 
-export function unsurePlan(current: string | null, today: string, deadline: string): string {
+export function unsureRecheckOn(current: Pick<HolidayPlan, "status"> | null, today: string, deadline: string): string | null {
   const recheck = addDays(today, RECHECK_DAYS);
-  return current?.startsWith("reasked:") || recheck >= deadline ? "unsure" : `unsure:${recheck}`;
+  return current?.status === "reasked" || recheck >= deadline ? null : recheck;
 }
 
 export function describePeriod(period: Period): string {
@@ -185,13 +271,13 @@ export async function runHolidayCheck(today = localToday()): Promise<{ periods: 
   for (const person of people) {
     if (!(await isEnabled(person.id, "holidays"))) continue;
     for (const period of periods.value) {
-      const key = planKey(person.id, period.start);
-      const action = nextAction((await getFact(key, ["internal"]))?.value ?? null, today, askBy(period));
+      const existing = await getHolidayPlan(person.id, period.start);
+      const action = nextAction(existing, today, askBy(period));
       if (!action) continue;
       const from = [period.start, ...period.bridges.map((bridge) => bridge.offFrom)].sort()[0];
       const to = [period.end, ...period.bridges.map((bridge) => bridge.offTo)].sort().at(-1)!;
       if (action === "ask" && (await overlappingAbsences(person.id, from, to)).length > 0) {
-        await setFact(key, "planned", ["internal"], person.id);
+        await upsertHolidayPlan({ userId: person.id, period: period.start, status: "planned" });
         continue;
       }
       const sent = await deliverProactive(person.id, prompt(period, action), { kind: "holiday_check" });
@@ -199,7 +285,12 @@ export async function runHolidayCheck(today = localToday()): Promise<{ periods: 
         log.warn(`HolidayCheck: could not ask ${person.id} about ${period.start}: ${sent.error}`);
         continue;
       }
-      await setFact(key, `${action === "ask" ? "asked" : "reasked"}:${today}`, ["internal"], person.id);
+      await upsertHolidayPlan({
+        userId: person.id,
+        period: period.start,
+        status: action === "ask" ? "asked" : "reasked",
+        askedOn: today,
+      });
       asked.push(`${person.name ?? person.id}: ${period.start} (${action})`);
       break;
     }

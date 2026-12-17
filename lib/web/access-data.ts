@@ -1,4 +1,4 @@
-import { and, asc, countDistinct, desc, eq, isNull, like, sql } from "drizzle-orm";
+import { and, asc, countDistinct, desc, eq, isNull, sql } from "drizzle-orm";
 import { isAdmin, isSystemUser, listUsers } from "../accounts.ts";
 import { LANGUAGES, languageSettings } from "../agent-settings.ts";
 import { autoMergeEnabled } from "../self-modify-merge/settings.ts";
@@ -10,7 +10,7 @@ import { listInstallations } from "../linear/installation.ts";
 import { listAllRecurringReminders } from "../memory/reminders.ts";
 import { listCronRoutines } from "../routines.ts";
 
-const { channelMappings, facts, projectMemberships, projects: projectsTable, users: usersTable } = tables;
+const { absences, channelMappings, projectMemberships, projects: projectsTable, users: usersTable } = tables;
 const stamp = (value: unknown) => (value instanceof Date ? value.toISOString() : value ? String(value) : null);
 
 export async function loadAccessData() {
@@ -72,19 +72,20 @@ export async function loadAccessData() {
   const vacations = (
     await db
       .select({
-        id: facts.id,
-        key: facts.key,
-        value: facts.value,
-        access: facts.access,
+        id: absences.id,
+        start_date: absences.startDate,
+        end_date: absences.endDate,
+        kind: absences.kind,
+        details: absences.details,
+        access: absences.access,
         user_name: usersTable.name,
         user_slack_id: usersTable.slackId,
-        inserted_at: facts.insertedAt,
-        updated_at: facts.updatedAt,
+        inserted_at: absences.insertedAt,
+        updated_at: absences.updatedAt,
       })
-      .from(facts)
-      .leftJoin(usersTable, eq(usersTable.id, facts.setByUserId))
-      .where(like(facts.key, "absence:%"))
-      .orderBy(desc(facts.insertedAt))
+      .from(absences)
+      .leftJoin(usersTable, eq(usersTable.id, absences.userId))
+      .orderBy(desc(absences.startDate), desc(absences.insertedAt))
   ).map((row) => ({ ...row, inserted_at: stamp(row.inserted_at), updated_at: stamp(row.updated_at) }));
 
   const cronRows = [

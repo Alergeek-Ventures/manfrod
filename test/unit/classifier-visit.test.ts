@@ -224,10 +224,10 @@ describe("set_presence", () => {
 });
 
 describe("create_absence and desks", () => {
-  it("frees desks only when the person is not working", () => {
+  it("frees desks whenever someone is away from the office", () => {
     expect(absenceFreesDesks({ working: false })).toBe(true);
     expect(absenceFreesDesks({})).toBe(true);
-    expect(absenceFreesDesks({ working: true })).toBe(false);
+    expect(absenceFreesDesks({ working: true })).toBe(true);
   });
 });
 
