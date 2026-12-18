@@ -4,7 +4,7 @@ import { defineManfrodTool } from "../lib/define-tool.ts";
 
 export default defineManfrodTool({
   description:
-    "List Slack channels the bot can see, with their IDs and names. Use this to look up a channel_id when a user refers to a channel by name (e.g. for show-desk-map's channel_id argument).",
+    "List Slack channels the bot can see, with their IDs and names. Use this to look up a channel_id when a user refers to a channel by name, or to find a relevant topical team channel (e.g. #delegacje, #biuro, a project channel) to read with read-slack-channel.",
   inputSchema: z.object({
     name_filter: z.string().optional().describe("Optional case-insensitive substring to filter channel names by"),
   }),

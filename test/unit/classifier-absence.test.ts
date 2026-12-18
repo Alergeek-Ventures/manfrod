@@ -101,4 +101,18 @@ describe("postAbsenceEscalation", () => {
     expect(post).not.toHaveBeenCalled();
     expect(putConfirmation).toHaveBeenCalledOnce();
   });
+
+  it("never asks to share working_away with clients", async () => {
+    const asked = await postAbsenceEscalation({
+      channelId: "C1",
+      threadTs: "1.0",
+      absenceIds: ["a1"],
+      content: "delegacja do Krakowa",
+      writeAccess: ["internal"],
+      absence: { userId: "u1", startDate: "2031-12-22", endDate: "2031-12-24", working: true, details: "delegacja do Krakowa" },
+    });
+    expect(asked).toBe(false);
+    expect(post).not.toHaveBeenCalled();
+    expect(putConfirmation).not.toHaveBeenCalled();
+  });
 });

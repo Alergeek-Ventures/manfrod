@@ -145,6 +145,11 @@ Use them for scheduling reminders and interpreting relative time references like
   when relevant), `list-office-presence` for office days, and
   `firmowid__list_leave_requests` before proposing a leave request. Compare
   the dates with today.
+- When someone asks about team news, business trips, delegations or plans
+  and absences and notes don't show it, check `list-slack-channels` for a
+  relevant team channel (e.g. `#delegacje`, `#biuro`, a project channel)
+  and read its recent messages and threads (`read-slack-channel`,
+  `read-slack-thread`) before saying you see nothing.
 - Don't treat someone recorded as away as present; say they are away and
   when they are back if known, instead of pinging them. Don't suggest
   leave or a request that is already recorded. When the records don't
