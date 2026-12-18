@@ -10,6 +10,7 @@ import {
   channelMappings,
   channelNudges,
   conversations,
+  costLimitStops,
   deskReservations,
   deskPlans,
   desks,
@@ -76,6 +77,7 @@ export type RecurringReminder = typeof recurringReminders.$inferSelect;
 export type RecurringJobRecord = typeof recurringJobRecords.$inferSelect;
 export type RecurringJobEvent = typeof recurringJobEvents.$inferSelect;
 export type JobProposal = typeof jobProposals.$inferSelect;
+export type CostLimitStop = typeof costLimitStops.$inferSelect;
 export type Desk = typeof desks.$inferSelect;
 export type DeskReservation = typeof deskReservations.$inferSelect;
 export type DeskPlan = typeof deskPlans.$inferSelect;

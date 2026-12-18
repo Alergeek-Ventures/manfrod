@@ -6,6 +6,7 @@ import { integrationsPrompt } from "./integrations.ts";
 import { getSoulAnchor, type SoulAnchor } from "../memory/nodes.ts";
 import { secretsPrompt } from "../secrets.ts";
 import { receivedDmsPrompt, threadDmsPrompt } from "../tasks/dms.ts";
+import { pendingCostStopPrompt } from "../tasks/cost-limit-stops.ts";
 import { tasksPrompt } from "../tasks/index.ts";
 import { pendingProposalPrompt } from "../tasks/job-proposals.ts";
 import { jobRecordsPrompt } from "../tasks/job-records.ts";
@@ -73,7 +74,7 @@ export async function buildSystemPrompt(
   const channel = sessionKey?.split(":")[0] ?? channelWithoutSession;
   const threadTs = sessionKey?.split(":")[1] ?? null;
   const dm = channel?.startsWith("D") ?? false;
-  const [anchor, context, language, secrets, tasks, jobRecords, pendingProposal, sentDms, receivedDms, github, integrations] =
+  const [anchor, context, language, secrets, tasks, jobRecords, pendingProposal, costStop, sentDms, receivedDms, github, integrations] =
     await Promise.all([
       dm ? getSoulAnchor(userId, readableLevels) : null,
       currentContext(userId, sessionKey, channel),
@@ -82,6 +83,7 @@ export async function buildSystemPrompt(
       tasksPrompt(sessionKey),
       jobRecordsPrompt(sessionKey, recurringReminderId, userId).catch(() => ""),
       pendingProposalPrompt(sessionKey, userId).catch(() => ""),
+      pendingCostStopPrompt(sessionKey, userId).catch(() => ""),
       threadDmsPrompt(sessionKey).catch(() => ""),
       dm ? receivedDmsPrompt(channel, threadTs).catch(() => "") : "",
       githubPrompt(channel),
@@ -99,6 +101,7 @@ export async function buildSystemPrompt(
     tasks,
     jobRecords,
     pendingProposal,
+    costStop,
     sentDms,
     receivedDms,
   );

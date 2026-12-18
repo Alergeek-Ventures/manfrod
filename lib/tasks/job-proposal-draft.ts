@@ -23,7 +23,7 @@ export type ProposalKind = (typeof PROPOSAL_KINDS)[number];
 const BLANK = "To pole nie może być puste";
 const requiredText = (max: number) => z.string(BLANK).trim().min(1, BLANK).max(max, `Najwyżej ${max} znaków`);
 const wholeNumber = (min: number, max: number, message: string) => z.number(message).int(message).min(min, message).max(max, message);
-export const MAX_COST_USD = 20;
+export const MAX_COST_USD = 100;
 const COST = `Podaj kwotę w dolarach od 0.01 do ${MAX_COST_USD}, np. 1`;
 const INSTANT = "Podaj datę ISO8601, np. 2026-02-04T14:00:00Z";
 const instant = z.iso.datetime({ offset: true, error: INSTANT });

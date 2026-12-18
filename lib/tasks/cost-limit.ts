@@ -1,4 +1,4 @@
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { channelLanguage } from "../agent-settings.ts";
 import { db, tables } from "../db/index.ts";
 import { logger } from "../log.ts";
@@ -6,10 +6,12 @@ import { cost, type TokenUsage } from "../pricing.ts";
 import { startThread } from "../proactive.ts";
 import { post, type SlackBody } from "../slack/api.ts";
 import { addUpdate } from "./index.ts";
-import { MAX_COST_USD } from "./job-proposal-draft.ts";
 import { logJobEvent } from "./job-records.ts";
+import { budgetedOf, positive, suggestedLimit, usd, type CostScope } from "./cost-limit-stops.ts";
 
-const { recurringReminders, agentTasks } = tables;
+export type { CostScope };
+
+const { recurringReminders, agentTasks, costLimitStops } = tables;
 const log = logger("Tasks.CostLimit");
 
 export const COST_LIMIT_RAISE_ACTION_ID = "cost_limit_raise";
@@ -20,11 +22,6 @@ export const COST_LIMIT_ACTION_IDS: ReadonlySet<string> = new Set([
   COST_LIMIT_ONCE_ACTION_ID,
   COST_LIMIT_DISMISS_ACTION_ID,
 ]);
-
-export interface CostScope {
-  recurringReminderId: string | null;
-  taskId: string | null;
-}
 
 export interface RunTarget {
   channelId: string | null;
@@ -41,36 +38,7 @@ export interface CostRun {
   stopped: boolean;
 }
 
-export interface Budgeted {
-  limit: number | null;
-  ownerUserId: string;
-  label: string;
-}
-
 const runs = new Map<string, CostRun>();
-
-const positive = (value: string | null | undefined) => {
-  const amount = value == null ? NaN : Number(value);
-  return Number.isFinite(amount) && amount > 0 ? amount : null;
-};
-
-export async function budgetedOf({ recurringReminderId, taskId }: CostScope): Promise<Budgeted | null> {
-  if (recurringReminderId) {
-    const [row] = await db
-      .select({ limit: recurringReminders.maxCostUsd, ownerUserId: recurringReminders.userId, label: recurringReminders.name })
-      .from(recurringReminders)
-      .where(eq(recurringReminders.id, recurringReminderId))
-      .limit(1);
-    return row ? { ...row, limit: positive(row.limit) } : null;
-  }
-  if (!taskId) return null;
-  const [row] = await db
-    .select({ limit: agentTasks.maxCostUsd, ownerUserId: agentTasks.ownerUserId, label: agentTasks.title })
-    .from(agentTasks)
-    .where(eq(agentTasks.id, taskId))
-    .limit(1);
-  return row ? { ...row, limit: positive(row.limit) } : null;
-}
 
 export async function setCostLimit({ recurringReminderId, taskId }: CostScope, usd: number): Promise<void> {
   const maxCostUsd = usd.toFixed(2);
@@ -109,38 +77,38 @@ export function stopCostTracking(sessionId: string): void {
   runs.delete(sessionId);
 }
 
-export const raisedLimit = (limit: number) => Math.min(MAX_COST_USD, Math.max(limit * 2, limit + 1));
-
-const usd = (amount: number) => `$${amount.toFixed(2)}`;
-
-export function costLimitValue(scope: CostScope, limit: number): string {
-  return JSON.stringify({ r: scope.recurringReminderId, t: scope.taskId, l: raisedLimit(limit) });
+export function costLimitText(stop: { limit: number; spent: number }, label: string, language: string): string {
+  return language === "pl"
+    ? `:money_with_wings: Przerwałem *${label}*: to uruchomienie wydało ${usd(stop.spent)}, a limit to ${usd(stop.limit)} na uruchomienie. Kliknij albo odpisz tutaj, co robimy, np. „zwiększ do $5 na stałe” albo „dokończ za $3”.`
+    : `:money_with_wings: I stopped *${label}*: this run spent ${usd(stop.spent)} and the limit is ${usd(stop.limit)} per run. Click or reply here with what to do, e.g. "raise it to $5 for good" or "finish it for $3".`;
 }
 
-export function costLimitBlocks(run: Pick<CostRun, "scope" | "limit" | "spent">, label: string, language: string): SlackBody[] {
-  const raised = raisedLimit(run.limit);
+export function costLimitBlocks(stop: { id: string; limit: number; spent: number }, label: string, language: string): SlackBody[] {
+  const suggested = suggestedLimit(stop.limit);
   const pl = language === "pl";
-  const text = pl
-    ? `:money_with_wings: Przerwałem *${label}*: to uruchomienie wydało ${usd(run.spent)}, a limit to ${usd(run.limit)} na uruchomienie. Co robimy?`
-    : `:money_with_wings: I stopped *${label}*: this run spent ${usd(run.spent)} and the limit is ${usd(run.limit)} per run. What should I do?`;
-  const value = costLimitValue(run.scope, run.limit);
-  const button = (action_id: string, label: string, style?: "primary") => ({
+  const button = (action_id: string, text: string, style?: "primary") => ({
     type: "button",
     action_id,
-    text: { type: "plain_text", text: label },
-    value,
+    text: { type: "plain_text", text },
+    value: stop.id,
     ...(style ? { style } : {}),
   });
-  const canRaise = raised > run.limit;
   return [
-    { type: "section", text: { type: "mrkdwn", text } },
+    { type: "section", text: { type: "mrkdwn", text: costLimitText(stop, label, language) } },
     {
       type: "actions",
       elements: [
-        ...(canRaise
+        ...(suggested > stop.limit
           ? [
-              button(COST_LIMIT_RAISE_ACTION_ID, pl ? `Zwiększ na stałe do ${usd(raised)}` : `Raise to ${usd(raised)} for good`, "primary"),
-              button(COST_LIMIT_ONCE_ACTION_ID, pl ? `Dokończ jednorazowo (do ${usd(raised)})` : `Finish once (up to ${usd(raised)})`),
+              button(
+                COST_LIMIT_RAISE_ACTION_ID,
+                pl ? `Zwiększ na stałe do ${usd(suggested)}` : `Raise to ${usd(suggested)} for good`,
+                "primary",
+              ),
+              button(
+                COST_LIMIT_ONCE_ACTION_ID,
+                pl ? `Dokończ jednorazowo (do ${usd(suggested)})` : `Finish once (up to ${usd(suggested)})`,
+              ),
             ]
           : []),
         button(COST_LIMIT_DISMISS_ACTION_ID, pl ? "Zostaw" : "Leave it"),
@@ -160,6 +128,9 @@ async function noticeThread(
   return started.ok ? { channel: channelId, thread_ts: started.threadTs } : { channel: channelId };
 }
 
+const scopeMatch = ({ recurringReminderId, taskId }: CostScope) =>
+  recurringReminderId ? eq(costLimitStops.recurringReminderId, recurringReminderId) : eq(costLimitStops.taskId, taskId ?? "");
+
 export async function recordCostStop(run: CostRun): Promise<void> {
   const { scope, limit, spent } = run;
   const summary = `Run stopped after spending ${usd(spent)} of its ${usd(limit)} cost limit per run.`;
@@ -172,8 +143,34 @@ export async function recordCostStop(run: CostRun): Promise<void> {
   const budgeted = await budgetedOf(scope);
   const place = await noticeThread(run.target, budgeted?.label ?? "");
   if (!budgeted || !place) return;
+  await db
+    .update(costLimitStops)
+    .set({ status: "left", updatedAt: new Date() })
+    .where(and(scopeMatch(scope), eq(costLimitStops.status, "pending")));
+  const [stop] = await db
+    .insert(costLimitStops)
+    .values({
+      ownerUserId: budgeted.ownerUserId,
+      recurringReminderId: scope.recurringReminderId,
+      taskId: scope.recurringReminderId ? null : scope.taskId,
+      channelId: place.channel,
+      threadTs: place.thread_ts ?? null,
+      limitUsd: limit.toFixed(2),
+      spentUsd: spent.toFixed(2),
+    })
+    .returning();
   const { code } = await channelLanguage(place.channel);
-  const blocks = costLimitBlocks(run, budgeted.label, code);
-  const sent = await post("chat.postMessage", { ...place, text: summary, blocks });
-  if (!sent.ok) log.error(`Tasks.CostLimit: notice for ${scope.recurringReminderId ?? scope.taskId} failed: ${sent.error}`);
+  const sent = await post("chat.postMessage", {
+    ...place,
+    text: summary,
+    blocks: costLimitBlocks({ id: stop.id, limit, spent }, budgeted.label, code),
+  });
+  if (!sent.ok) {
+    log.error(`Tasks.CostLimit: notice for ${scope.recurringReminderId ?? scope.taskId} failed: ${sent.error}`);
+    return;
+  }
+  await db
+    .update(costLimitStops)
+    .set({ messageTs: sent.body.ts as string })
+    .where(eq(costLimitStops.id, stop.id));
 }
