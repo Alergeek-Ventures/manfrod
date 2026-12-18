@@ -69,6 +69,7 @@ async function meetingsWithin(userId: string, ranges: DateRange[]) {
 
 export async function runAbsenceFollowUp(absence: AbsenceRecordedData): Promise<boolean> {
   const { userId, startDate, endDate, working, details } = absence;
+  if (working) return false;
   const ranges = absence.ranges?.length ? absence.ranges : [{ startDate, endDate }];
   const person = await getUser(userId);
   const period = ranges.map(formatRange).join(", ");

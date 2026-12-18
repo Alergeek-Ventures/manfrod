@@ -18,6 +18,7 @@ export async function followUpAbsence(
   const days = ranges.map((range) => formatAbsenceRange(range.startDate, range.endDate)).join(", ");
   const details = ranges.length > 1 ? `${described} (tylko ${days})`.trim() : described;
   const working = kind === "working_away";
+  if (working) return false;
   const summary = await absenceNote(userId, startDate, endDate, working, details);
   const data: AbsenceRecordedData = { userId, startDate, endDate, ranges, working, details: details || summary };
   const message = flaggable(ctx.msgCtx);

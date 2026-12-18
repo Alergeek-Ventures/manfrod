@@ -358,6 +358,7 @@ async function createAbsence(result: Result, message: BufferedMessage, batch: Ba
   });
 
   const absence: AbsenceRecordedData = { userId, startDate, endDate, working: kind === "working_away", details: note };
+  if (kind === "working_away") return;
   const proposal = reported ? null : escalationProposal(batch, saved.access, "absence");
   const asked =
     proposal !== null &&
@@ -636,6 +637,7 @@ export async function postAbsenceEscalation(params: {
   writeAccess: string[];
   absence: AbsenceRecordedData;
 }): Promise<boolean> {
+  if (params.absence.working) return false;
   if (params.writeAccess.includes("external/all") || params.writeAccess.some((level) => level.startsWith("external/"))) {
     return false;
   }

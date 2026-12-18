@@ -63,4 +63,10 @@ describe("runAbsenceFollowUp", () => {
     expect(context).toContain("Wednesday planning");
     expect(checked()).toEqual([{ start_date: "2031-01-03", end_date: "2031-01-10" }]);
   });
+
+  it("skips follow-up nudges for working_away trips", async () => {
+    expect(await runAbsenceFollowUp({ ...fridays, working: true, details: "delegacja do Krakowa" })).toBe(false);
+    expect(run).not.toHaveBeenCalled();
+    expect(callTool).not.toHaveBeenCalled();
+  });
 });

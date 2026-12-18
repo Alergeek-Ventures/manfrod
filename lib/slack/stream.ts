@@ -120,7 +120,7 @@ class StreamSession {
     if (chunk.type === "task_update") {
       const index = this.pending.findIndex((existing) => existing.type === "task_update" && existing.id === chunk.id);
       if (index !== -1) {
-        this.pending[index] = chunk;
+        this.pending[index] = { ...this.pending[index], ...chunk };
         return;
       }
     }
@@ -293,13 +293,23 @@ class StreamSession {
     this.releaseHeldLine();
     this.turnText = "";
     this.tasks.set(merged.id, merged);
-    this.enqueue(taskChunk(merged));
+    this.enqueue(
+      taskChunk({
+        id: merged.id,
+        title: merged.title,
+        status: merged.status,
+        details: task.details,
+        output: task.output,
+      }),
+    );
     this.touch();
     this.maybeFlush();
   }
 
   private closeOpenTasks(status: Task["status"]): Chunk[] {
-    return [...this.tasks.values()].filter((task) => task.status === "in_progress").map((task) => taskChunk({ ...task, status }));
+    return [...this.tasks.values()]
+      .filter((task) => task.status === "in_progress")
+      .map((task) => taskChunk({ id: task.id, title: task.title, status }));
   }
 
   private dispose() {

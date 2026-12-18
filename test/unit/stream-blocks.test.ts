@@ -334,3 +334,34 @@ describe("StreamSession text after a card table", () => {
     await stream.discard();
   });
 });
+
+describe("StreamSession task updates", () => {
+  it("does not re-send details when completing a task that was already flushed", async () => {
+    const stream = ensureStream("C1", nextThread(), null);
+    stream.task({ id: "t1", title: "List absences", status: "in_progress", details: "from: 2026-12-01" });
+    await tick();
+    expect(api.startStream.mock.calls[0][2].chunks).toEqual([
+      { type: "task_update", id: "t1", title: "List absences", status: "in_progress", details: "from: 2026-12-01" },
+    ]);
+
+    stream.task({ id: "t1", title: "List absences", status: "complete", output: "ok" });
+    await vi.advanceTimersByTimeAsync(700);
+    expect(api.appendStream.mock.calls[0][2]).toEqual([
+      { type: "task_update", id: "t1", title: "List absences", status: "complete", output: "ok" },
+    ]);
+    await stream.discard();
+  });
+
+  it("keeps details when start and completion coalesce before flushing", async () => {
+    const stream = ensureStream("C1", nextThread(), null);
+    stream.text("init");
+    await tick();
+    stream.task({ id: "t1", title: "List absences", status: "in_progress", details: "from: 2026-12-01" });
+    stream.task({ id: "t1", title: "List absences", status: "complete", output: "ok" });
+    await vi.advanceTimersByTimeAsync(700);
+    expect(api.appendStream.mock.calls[0][2]).toEqual([
+      { type: "task_update", id: "t1", title: "List absences", status: "complete", details: "from: 2026-12-01", output: "ok" },
+    ]);
+    await stream.discard();
+  });
+});
