@@ -42,7 +42,7 @@ run a job every hour to check whether it is time yet.
 
 ## Setting one up
 
-In a live Slack conversation, do **not** call `create-recurring-reminder` directly. First align on what is unclear (goal, success criterion, schedule, who may be contacted, budget/limits), then call `propose-job` with `kind: "recurring"` to post the interactive card (`Stwórz` / `Edytuj` / `Anuluj`). If the user asks for changes in chat, call `update-job-proposal` with `action: "update"`; if they explicitly confirm in chat, call `action: "confirm"`. In a channel only that person sees the card, so never repeat its contents in the thread; the confirmation after creation is posted for everyone by itself.
+In a live Slack conversation, do **not** call `create-recurring-reminder` directly. First align on what is unclear (goal, success criterion, schedule, who may be contacted, budget/limits), then call `propose-job` with `kind: "recurring"` to post the interactive card (editable fields, `Stwórz` / `Anuluj`). If the user asks for changes in chat, call `update-job-proposal` with `action: "update"`; if they explicitly confirm in chat, call `action: "confirm"`. In a channel only that person sees the card, so never repeat its contents in the thread; the confirmation after creation is posted for everyone by itself.
 
 - `name` — short unique slug (e.g. `morning_brief`, `monday_report`).
 - `cron` — standard 5-field cron (`minute hour day-of-month month

@@ -16,14 +16,12 @@ import {
   JOB_PROPOSAL_CANCEL_ACTION_ID,
   JOB_PROPOSAL_CONFIRM_ACTION_ID,
   JOB_PROPOSAL_EDIT_ACTION_ID,
-  JOB_PROPOSAL_MODAL_CALLBACK_ID,
+  describeErrors,
   mentionedIds,
   proposalAnnouncement,
   proposalBlocks,
-  proposalModal,
   proposalText,
-  readProposalSubmission,
-  type ProposalSubmission,
+  readProposalInputs,
 } from "./job-proposal-card.ts";
 import {
   changeErrors,
@@ -54,21 +52,17 @@ export {
   JOB_PROPOSAL_CANCEL_ACTION_ID,
   JOB_PROPOSAL_CONFIRM_ACTION_ID,
   JOB_PROPOSAL_EDIT_ACTION_ID,
-  JOB_PROPOSAL_MODAL_CALLBACK_ID,
   nextRun,
   parseDraft,
   PROPOSAL_KINDS,
   proposalBlocks,
-  proposalModal,
   proposalText,
-  readProposalSubmission,
   recurringInstructions,
   taskPlan,
   type DraftChanges,
   type DraftErrors,
   type Proposal,
   type ProposalKind,
-  type ProposalSubmission,
   type RecurringDraft,
   type TaskDraft,
 };
@@ -349,11 +343,7 @@ export type ConfirmProposalResult =
   | { ok: true; proposal: Proposal; entityId: string; firstRunAt: Date | null; announced: boolean }
   | { ok: false; reason: "not_found" | "already_decided" | "stale" | "invalid"; error: string };
 
-function formatValidationErrors(errors: DraftErrors): string {
-  return Object.entries(errors)
-    .map(([field, message]) => `${field}: ${message}`)
-    .join("; ");
-}
+const formatValidationErrors = describeErrors;
 
 export interface Decision {
   revision?: number;
@@ -531,38 +521,28 @@ export async function handleProposalAction(payload: SlackBody): Promise<void> {
   if (revision !== proposal.revision) return refuse(STALE.error);
 
   switch (action.action_id) {
-    case JOB_PROPOSAL_EDIT_ACTION_ID: {
-      const opened = await post("views.open", { trigger_id: payload.trigger_id, view: proposalModal(proposal) });
-      if (!opened.ok) log.error(`Tasks.JobProposals: views.open failed for ${proposal.id}: ${opened.error}`);
-      return;
-    }
+    case JOB_PROPOSAL_EDIT_ACTION_ID:
+      return refreshCard(proposal, { responseUrl });
     case JOB_PROPOSAL_CONFIRM_ACTION_ID: {
-      const result = await confirmJobProposal(proposalId, actor.id, { revision, responseUrl });
+      const read = readProposalInputs(proposal, payload.state?.values ?? {});
+      if ("errors" in read) return tell(slackUserId, proposal, `:warning: Popraw pola na karcie: ${describeErrors(read.errors)}`);
+      let current = proposal;
+      if (Object.keys(read.changes).length > 0) {
+        const merged = await mergeChanges(proposalId, actor.id, read.changes);
+        if (!merged.ok) {
+          if (merged.reason !== "invalid") return refuse(merged.error ?? STALE.error);
+          const message = merged.error ?? describeErrors(merged.errors ?? {});
+          return tell(slackUserId, proposal, `:warning: Popraw pola na karcie: ${message}`);
+        }
+        current = merged.proposal;
+      }
+      const result = await confirmJobProposal(proposalId, actor.id, { revision: current.revision, responseUrl });
       return result.ok ? undefined : refuse(result.error);
     }
     case JOB_PROPOSAL_CANCEL_ACTION_ID: {
       const result = await cancelJobProposal(proposalId, actor.id, { revision, responseUrl });
       return result.ok ? undefined : refuse(result.error);
     }
-  }
-}
-
-export async function handleProposalSubmission(payload: SlackBody, submission: ProposalSubmission): Promise<void> {
-  const actor = await getUserBySlackId(payload.user?.id);
-  if (!actor || Object.keys(submission.changes).length === 0) return;
-  const result = await updateJobProposal(submission.proposalId, actor.id, submission.changes);
-  if (result.ok) return;
-  const message = result.error ?? formatValidationErrors(result.errors ?? {});
-  log.warn(`Tasks.JobProposals: modal submission failed for ${submission.proposalId}: ${result.reason}`);
-  const place = (await ownProposal(submission.proposalId, actor.id)) ?? modalPlace(payload);
-  await tell(actor.slackId, place, `:warning: Nie udało się zapisać zmian: ${message}`);
-}
-
-function modalPlace(payload: SlackBody): { channelId?: string; threadTs?: string | null } {
-  try {
-    return JSON.parse(payload.view?.private_metadata || "{}") as { channelId?: string; threadTs?: string | null };
-  } catch {
-    return {};
   }
 }
 
@@ -583,7 +563,7 @@ export async function pendingProposalPrompt(sessionKey: string | null, userId: s
   if (!proposal) return "";
   const { draft } = proposal;
   return `[Pending job proposal of the person writing to you now]
-An unconfirmed ${proposal.kind === "recurring" ? "recurring job" : "long-running task"} proposal (${proposal.id}), shown to them as an interactive card in this thread (including any edits they made in the Slack modal):
+An unconfirmed ${proposal.kind === "recurring" ? "recurring job" : "long-running task"} proposal (${proposal.id}), shown to them as an interactive card in this thread (including any edits they typed into its fields):
 - Title: ${draft.title}
 - Goal: ${draft.goal}
 - Success criteria: ${draft.success_criteria}

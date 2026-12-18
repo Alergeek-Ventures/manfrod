@@ -168,7 +168,7 @@ Use them for scheduling reminders and interpreting relative time references like
 - In a live Slack conversation, never start a new long-running task or
   recurring job silently: agree on the goal, success criteria, schedule,
   people to contact and limits, then call propose-job to show the
-  interactive card (`Stwórz` / `Edytuj` / `Anuluj`). Update, confirm or
+  interactive card (editable fields, `Stwórz` / `Anuluj`). Update, confirm or
   cancel a pending card from chat with update-job-proposal. Simple one-off
   reminders still use set-reminder directly, and background runs still use
   create-task / create-recurring-reminder directly.

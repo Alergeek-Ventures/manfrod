@@ -1,4 +1,3 @@
-import { createHmac } from "node:crypto";
 import { PgDialect } from "drizzle-orm/pg-core";
 import type { SQL } from "drizzle-orm";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -174,20 +173,15 @@ const {
   confirmJobProposal,
   cronProblem,
   handleProposalAction,
-  handleProposalSubmission,
   JOB_PROPOSAL_CANCEL_ACTION_ID,
   JOB_PROPOSAL_CONFIRM_ACTION_ID,
   JOB_PROPOSAL_EDIT_ACTION_ID,
-  JOB_PROPOSAL_MODAL_CALLBACK_ID,
   pendingProposalPrompt,
   proposalBlocks,
-  proposalModal,
   proposeJob,
-  readProposalSubmission,
   updateJobProposal,
 } = await import("../../lib/tasks/job-proposals.ts");
-const { proposalAnnouncement } = await import("../../lib/tasks/job-proposal-card.ts");
-const { interceptInteractivity } = await import("../../lib/slack/interactivity.ts");
+const { proposalAnnouncement, proposalInputs, readProposalInputs } = await import("../../lib/tasks/job-proposal-card.ts");
 
 type Tool = { execute: (input: unknown, ctx: unknown) => Promise<string> };
 const proposeTool = (await import("../../agent/tools/propose-job.ts")).default as unknown as Tool;
@@ -258,20 +252,6 @@ const toolCtx = (userId: string, kind = "slack", channelId = "C1") => ({
   },
 });
 
-function signedSlackRequest(payload: Record<string, unknown>) {
-  const body = new URLSearchParams({ payload: JSON.stringify(payload) }).toString();
-  const ts = String(Math.floor(Date.now() / 1000));
-  const sig = `v0=${createHmac("sha256", "test-secret").update(`v0:${ts}:${body}`).digest("hex")}`;
-  return {
-    body,
-    headers: new Headers({
-      "content-type": "application/x-www-form-urlencoded",
-      "x-slack-request-timestamp": ts,
-      "x-slack-signature": sig,
-    }),
-  };
-}
-
 const click = (actionId: string, value: string, slackUser = "U_FRANEK", channel = "C1") => ({
   user: { id: slackUser },
   channel: { id: channel },
@@ -300,22 +280,37 @@ beforeEach(() => {
   ]);
 });
 
-describe("proposal card & modal rendering and validation", () => {
-  it("renders pending card with 3 buttons, and strips buttons on created/cancelled", () => {
+const typed = (proposal: Proposal, edits: Record<string, string>) =>
+  Object.fromEntries(
+    proposalInputs(proposal)
+      .filter((block) => block.type === "input")
+      .map((block) => {
+        const field = String(block.block_id).replace(/^job_proposal_\d+_/, "");
+        return [block.block_id, { input: { value: field in edits ? edits[field] : (block.element.initial_value ?? null) } }];
+      }),
+  );
+
+describe("proposal card rendering and inline field validation", () => {
+  it("renders a pending card with editable fields and 2 buttons, and read-only sections once decided", () => {
     const pending = proposalBlocks(makeProposal(), { names: new Map([["U_FRANEK", "Franciszek Madej"]]) });
     const actions = pending.find((block) => block.type === "actions");
     expect(actions?.elements.map((el: Record<string, unknown>) => el.action_id)).toEqual([
       JOB_PROPOSAL_CONFIRM_ACTION_ID,
-      JOB_PROPOSAL_EDIT_ACTION_ID,
       JOB_PROPOSAL_CANCEL_ACTION_ID,
     ]);
+    const inputs = pending.filter((block) => block.type === "input").map((block) => block.block_id);
+    expect(inputs).toContain("job_proposal_0_title");
+    expect(inputs).toContain("job_proposal_0_cron");
+    expect(JSON.stringify(pending)).toContain("poniedziałki o 9:00");
     expect(JSON.stringify(pending)).not.toContain("<@U_FRANEK>");
     expect(JSON.stringify(pending)).toContain("Franciszek Madej");
+    expect(proposalInputs(makeProposal({ revision: 3 }))[0].block_id).toBe("job_proposal_3_title");
 
     const created = proposalBlocks(makeProposal({ status: "created", createdEntityId: "ent-1" }), {
       firstRunAt: new Date("2026-12-21T08:00:00Z"),
     });
     expect(created.find((block) => block.type === "actions")).toBeUndefined();
+    expect(created.find((block) => block.type === "input")).toBeUndefined();
     expect(JSON.stringify(created)).toContain("Utworzono");
     expect(JSON.stringify(created)).toContain("ent-1");
 
@@ -324,110 +319,22 @@ describe("proposal card & modal rendering and validation", () => {
     expect(JSON.stringify(cancelled)).toContain("Anulowano");
   });
 
-  it("validates recurring modal submissions and returns inline response_action errors through interactivity", async () => {
-    const modal = proposalModal(makeProposal());
-    expect(modal.callback_id).toBe(JOB_PROPOSAL_MODAL_CALLBACK_ID);
+  it("reads only the edited fields and validates recurring and task values", () => {
     expect(cronProblem("0 9 * * 1", "America/New_York")).toBeNull();
     expect(cronProblem("0 8-20 * * *", "America/New_York")).toContain("uruchomień dziennie");
 
-    const badPayload = {
-      type: "view_submission",
-      user: { id: "U_FRANEK" },
-      view: {
-        callback_id: JOB_PROPOSAL_MODAL_CALLBACK_ID,
-        private_metadata: JSON.stringify({ proposalId: PROPOSAL_ID, kind: "recurring" }),
-        state: {
-          values: {
-            job_proposal_cron: { input: { value: "0 8-20 * * *" } },
-            job_proposal_name: { input: { value: "Bad Name!" } },
-          },
-        },
-      },
-    };
-    const read = readProposalSubmission(badPayload);
-    expect("errors" in read).toBe(true);
-    if ("errors" in read) {
-      expect(read.errors.job_proposal_cron).toBeDefined();
-      expect(read.errors.job_proposal_name).toBeDefined();
-    }
+    const recurring = makeProposal();
+    expect(readProposalInputs(recurring, typed(recurring, { title: "Edited" }))).toEqual({ changes: { title: "Edited" } });
+    expect(readProposalInputs(recurring, {})).toEqual({ changes: {} });
+    const bad = readProposalInputs(recurring, typed(recurring, { cron: "0 8-20 * * *", name: "Bad Name!" }));
+    expect("errors" in bad && Object.keys(bad.errors).sort()).toEqual(["cron", "name"]);
 
-    const { headers, body } = signedSlackRequest(badPayload);
-    const intercepted = interceptInteractivity(headers, body);
-    expect(intercepted).not.toBeNull();
-    const json = await intercepted!.response.json();
-    expect(json.response_action).toBe("errors");
-    expect(json.errors.job_proposal_cron).toBeDefined();
-  });
-
-  it("validates task modal fields and handles malformed private_metadata without throwing", () => {
-    const badTask = readProposalSubmission({
-      view: {
-        private_metadata: JSON.stringify({ proposalId: PROPOSAL_ID, kind: "task" }),
-        state: {
-          values: {
-            job_proposal_check_every_minutes: { input: { value: "5" } },
-            job_proposal_max_checks: { input: { value: "999" } },
-            job_proposal_deadline: { input: { value: "not-a-date" } },
-          },
-        },
-      },
-    });
-    expect("errors" in badTask).toBe(true);
-    if ("errors" in badTask) {
-      expect(badTask.errors.job_proposal_check_every_minutes).toBeDefined();
-      expect(badTask.errors.job_proposal_max_checks).toBeDefined();
-      expect(badTask.errors.job_proposal_deadline).toBeDefined();
-    }
-
-    const pastDeadline = readProposalSubmission({
-      view: {
-        private_metadata: JSON.stringify({ proposalId: PROPOSAL_ID, kind: "task" }),
-        state: {
-          values: {
-            job_proposal_deadline: { input: { value: "2020-01-01 10:00" } },
-          },
-        },
-      },
-    });
-    expect("errors" in pastDeadline).toBe(true);
-    if ("errors" in pastDeadline) {
-      expect(pastDeadline.errors.job_proposal_deadline).toContain("przyszłości");
-    }
-
-    const malformed = readProposalSubmission({ view: { private_metadata: "{not-json" } });
-    expect("errors" in malformed).toBe(true);
-    if ("errors" in malformed) expect(malformed.errors.job_proposal_title).toBeDefined();
-  });
-
-  it("handles modal submission happy path and notifies user via ephemeral on async failure", async () => {
-    const proposal = makeProposal();
-    state.proposals.set(proposal.id, proposal as unknown as Record<string, unknown>);
-
-    await handleProposalSubmission(
-      { user: { id: "U_FRANEK" }, view: { private_metadata: JSON.stringify({ proposalId: proposal.id, kind: "recurring" }) } },
-      { proposalId: proposal.id, changes: { title: "Updated Title" } },
-    );
-    expect(mocks.slackPost).toHaveBeenCalledWith("chat.update", expect.objectContaining({ channel: "D1", ts: "200.1" }));
-    expect((state.proposals.get(proposal.id)?.draft as Record<string, unknown>).title).toBe("Updated Title");
-
-    mocks.slackPost.mockClear();
-    state.takenNames.add("taken_slug");
-    await handleProposalSubmission(
-      {
-        user: { id: "U_FRANEK" },
-        view: { private_metadata: JSON.stringify({ proposalId: proposal.id, kind: "recurring", channelId: "C1", threadTs: "100.1" }) },
-      },
-      { proposalId: proposal.id, changes: { name: "taken_slug" } },
-    );
-    expect(mocks.slackPost).toHaveBeenCalledWith(
-      "chat.postEphemeral",
-      expect.objectContaining({
-        channel: "D1",
-        thread_ts: "100.1",
-        user: "U_FRANEK",
-        text: expect.stringContaining("taken_slug"),
-      }),
-    );
+    const task = makeProposal({ kind: "task", draft: taskDraft() } as Partial<Proposal>);
+    const badTask = readProposalInputs(task, typed(task, { check_every_minutes: "5", max_checks: "999", deadline: "not-a-date" }));
+    expect("errors" in badTask && Object.keys(badTask.errors).sort()).toEqual(["check_every_minutes", "deadline", "max_checks"]);
+    const past = readProposalInputs(task, typed(task, { deadline: "2020-01-01 10:00" }));
+    expect("errors" in past && past.errors.deadline).toContain("przyszłości");
+    expect(readProposalInputs(task, typed(task, { max_checks: "" }))).toEqual({ changes: { max_checks: null } });
   });
 });
 
@@ -436,7 +343,10 @@ describe("proposal permissions, confirmation idempotency, and lifecycle", () => 
     const proposal = makeProposal();
     state.proposals.set(proposal.id, proposal as unknown as Record<string, unknown>);
     for (const actionId of [JOB_PROPOSAL_CONFIRM_ACTION_ID, JOB_PROPOSAL_EDIT_ACTION_ID, JOB_PROPOSAL_CANCEL_ACTION_ID]) {
-      await handleProposalAction(click(actionId, `${proposal.id}:0`, slackUser));
+      await handleProposalAction({
+        ...click(actionId, `${proposal.id}:0`, slackUser),
+        state: { values: typed(proposal, { title: "Hijacked" }) },
+      });
     }
     expect(mocks.slackPost.mock.calls.map(([endpoint]) => endpoint)).toEqual(Array(3).fill("chat.postEphemeral"));
     expect(JSON.stringify(mocks.slackPost.mock.calls)).not.toContain("Weekly AI");
@@ -629,13 +539,13 @@ describe("propose-job, update-job-proposal tools, access refusals, and prompt in
     expect(state.proposals.get(PROPOSAL_ID)?.messageTs).toBeNull();
 
     expect(await updateProposalTool.execute({ action: "update", title: "From chat" }, toolCtx("franek"))).not.toContain("From chat");
-    await handleProposalSubmission({ user: { id: "U_FRANEK" } }, { proposalId: PROPOSAL_ID, changes: { title: "From modal" } });
+    expect(await updateProposalTool.execute({ action: "update", goal: "Second edit" }, toolCtx("franek"))).not.toContain("Second edit");
     await updateProposalTool.execute({ action: "show" }, toolCtx("franek"));
     const cards = posts("chat.postEphemeral").map((body) => JSON.stringify(body.blocks));
     expect(cards).toHaveLength(4);
     expect(cards[1]).toContain("From chat");
     expect(cards[2]).toContain(`${PROPOSAL_ID}:2`);
-    expect(cards[3]).toContain("From modal");
+    expect(cards[3]).toContain("Second edit");
     expect(posts("chat.postMessage")).toHaveLength(0);
     expect(posts("chat.update")).toHaveLength(0);
   });
@@ -744,20 +654,44 @@ describe("propose-job, update-job-proposal tools, access refusals, and prompt in
     expect(state.proposals.size).toBe(1);
   });
 
-  it("submits only the fields edited in the modal", () => {
-    const { blocks, private_metadata } = proposalModal(makeProposal());
-    const values = Object.fromEntries(
-      blocks
-        .filter((block: Record<string, unknown>) => block.type === "input")
-        .map((block: Record<string, never>) => {
-          const element = block.element as { action_id: string; initial_value?: string };
-          const value = block.block_id === "job_proposal_title" ? "Edited" : (element.initial_value ?? null);
-          return [block.block_id, { [element.action_id]: { value } }];
-        }),
-    );
-    expect(readProposalSubmission({ view: { private_metadata, blocks, state: { values } } })).toEqual({
-      submission: { proposalId: PROPOSAL_ID, changes: { title: "Edited" } },
+  it("saves the fields typed on the card before creating the job", async () => {
+    const proposal = makeProposal({ channelId: "C1", messageTs: null });
+    state.proposals.set(PROPOSAL_ID, proposal as unknown as Record<string, unknown>);
+    await handleProposalAction({
+      ...click(JOB_PROPOSAL_CONFIRM_ACTION_ID, `${PROPOSAL_ID}:0`),
+      state: { values: typed(proposal, { title: "Typed title", cron: "0 10 * * 2" }) },
     });
+    expect(state.proposals.get(PROPOSAL_ID)).toMatchObject({ status: "created", revision: 1 });
+    expect(mocks.insertRecurringReminder).toHaveBeenCalledWith(
+      expect.anything(),
+      "franek",
+      expect.objectContaining({ cron: "0 10 * * 2" }),
+    );
+    expect(posts("chat.postMessage")[0].text).toContain("Typed title");
+  });
+
+  it("keeps the card and its typed text when a typed field is invalid", async () => {
+    const proposal = makeProposal({ channelId: "C1", messageTs: null });
+    state.proposals.set(PROPOSAL_ID, proposal as unknown as Record<string, unknown>);
+    state.takenNames.add("taken_slug");
+    for (const edits of [{ cron: "0 8-20 * * *" }, { name: "taken_slug" }] as Record<string, string>[]) {
+      await handleProposalAction({
+        ...click(JOB_PROPOSAL_CONFIRM_ACTION_ID, `${PROPOSAL_ID}:0`),
+        state: { values: typed(proposal, edits) },
+      });
+    }
+    expect(state.proposals.get(PROPOSAL_ID)).toMatchObject({ status: "pending", revision: 0 });
+    expect(mocks.respond).not.toHaveBeenCalled();
+    expect(mocks.insertRecurringReminder).not.toHaveBeenCalled();
+    const warnings = posts("chat.postEphemeral").map((body) => String(body.text));
+    expect(warnings).toEqual([expect.stringContaining("Harmonogram"), expect.stringContaining("taken_slug")]);
+  });
+
+  it("turns an old card's Edytuj click into the editable card", async () => {
+    state.proposals.set(PROPOSAL_ID, makeProposal({ channelId: "C1", messageTs: null }) as unknown as Record<string, unknown>);
+    await handleProposalAction(click(JOB_PROPOSAL_EDIT_ACTION_ID, `${PROPOSAL_ID}:0`));
+    expect(JSON.stringify(mocks.respond.mock.calls)).toContain("job_proposal_0_title");
+    expect(posts("views.open")).toHaveLength(0);
   });
 
   it("propose-job refuses outside a thread and for channels the person is not in", async () => {
