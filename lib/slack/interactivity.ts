@@ -16,6 +16,8 @@ import { logger } from "../log.ts";
 import { handlePlanAction, handlePlanSubmission } from "../office/plan-actions.ts";
 import { PLAN_ACTION_IDS, PLAN_CALLBACK_IDS } from "../office/plan-message.ts";
 import { CAPABILITY_APPROVE_ACTION_ID, CAPABILITY_REJECT_ACTION_ID, handleCapabilityDecision } from "../tasks/capabilities.ts";
+import { COST_LIMIT_ACTION_IDS } from "../tasks/cost-limit.ts";
+import { handleCostLimitAction } from "../tasks/cost-limit-actions.ts";
 import {
   handleProposalAction,
   JOB_PROPOSAL_CANCEL_ACTION_ID,
@@ -52,7 +54,10 @@ const OWNED_ACTIONS = new Set([
 
 const isOwnedAction = (actionId: unknown) =>
   typeof actionId === "string" &&
-  (OWNED_ACTIONS.has(actionId) || PLAN_ACTION_IDS.has(actionId) || actionId.startsWith(CARD_LINK_ACTION_PREFIX));
+  (OWNED_ACTIONS.has(actionId) ||
+    PLAN_ACTION_IDS.has(actionId) ||
+    COST_LIMIT_ACTION_IDS.has(actionId) ||
+    actionId.startsWith(CARD_LINK_ACTION_PREFIX));
 
 const LEVELS_BLOCK_ID = "memory_escalation_levels_block";
 const LEVELS_ACTION_ID = "memory_escalation_levels";
@@ -74,6 +79,7 @@ async function handleBlockActions(payload: Record<string, any>) {
   const botTs: string | undefined = payload.message?.ts;
   if (PLAN_ACTION_IDS.has(action.action_id)) return handlePlanAction(payload);
   if (PROPOSAL_ACTION_IDS.has(action.action_id)) return handleProposalAction(payload);
+  if (COST_LIMIT_ACTION_IDS.has(action.action_id)) return handleCostLimitAction(payload);
 
   switch (action.action_id) {
     case "linear_connect":
