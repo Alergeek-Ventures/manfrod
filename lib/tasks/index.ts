@@ -55,6 +55,7 @@ export interface NewTask {
   firstCheckAt: Date | null;
   deadline: Date | null;
   maxChecks?: number | null;
+  maxCostUsd?: number | null;
 }
 
 export async function insertTask(executor: Pick<Db, "insert">, input: NewTask): Promise<AgentTask> {
@@ -75,6 +76,7 @@ export async function insertTask(executor: Pick<Db, "insert">, input: NewTask): 
       nextCheckAt: withinWorkingHours(input.firstCheckAt ?? new Date(Date.now() + checkEveryMinutes * 60_000)),
       deadline: input.deadline,
       maxChecks: input.maxChecks ?? null,
+      maxCostUsd: input.maxCostUsd == null ? null : input.maxCostUsd.toFixed(2),
     })
     .returning();
   return task;

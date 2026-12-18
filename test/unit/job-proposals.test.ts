@@ -194,7 +194,7 @@ const recurringDraft = () => ({
   goal: "Collect weekly AI usage from developers",
   success_criteria: "All active developers reported or marked on leave",
   instructions: "Check job records and DM due developers with send-dm.",
-  budget_summary: "1 run/day max, Sonnet in background",
+  max_cost_usd: 1,
   target_people: ["U_FRANEK", "U_EXT"],
   notify_channel: null,
   name: "ai_usage_report",
@@ -208,7 +208,7 @@ const taskDraft = () => ({
   goal: "Know who works between Dec 24 and Dec 31",
   success_criteria: "Everyone on the list answered",
   instructions: "Ask in thread and follow up by DM.",
-  budget_summary: "Max 5 checks, workdays 8-18, Sonnet",
+  max_cost_usd: 1,
   target_people: ["Victoria"],
   notify_channel: null,
   check_every_minutes: 120,
@@ -335,6 +335,11 @@ describe("proposal card rendering and inline field validation", () => {
     const past = readProposalInputs(task, typed(task, { deadline: "2020-01-01 10:00" }));
     expect("errors" in past && past.errors.deadline).toContain("przyszłości");
     expect(readProposalInputs(task, typed(task, { max_checks: "" }))).toEqual({ changes: { max_checks: null } });
+    expect(readProposalInputs(task, typed(task, { max_cost_usd: "0,5 $" }))).toEqual({ changes: { max_cost_usd: 0.5 } });
+    for (const amount of ["", "dużo", "0", "500"]) {
+      const read = readProposalInputs(task, typed(task, { max_cost_usd: amount }));
+      expect("errors" in read && read.errors.max_cost_usd).toContain("dolarach");
+    }
   });
 });
 
@@ -659,13 +664,13 @@ describe("propose-job, update-job-proposal tools, access refusals, and prompt in
     state.proposals.set(PROPOSAL_ID, proposal as unknown as Record<string, unknown>);
     await handleProposalAction({
       ...click(JOB_PROPOSAL_CONFIRM_ACTION_ID, `${PROPOSAL_ID}:0`),
-      state: { values: typed(proposal, { title: "Typed title", cron: "0 10 * * 2" }) },
+      state: { values: typed(proposal, { title: "Typed title", cron: "0 10 * * 2", max_cost_usd: "2.5" }) },
     });
     expect(state.proposals.get(PROPOSAL_ID)).toMatchObject({ status: "created", revision: 1 });
     expect(mocks.insertRecurringReminder).toHaveBeenCalledWith(
       expect.anything(),
       "franek",
-      expect.objectContaining({ cron: "0 10 * * 2" }),
+      expect.objectContaining({ cron: "0 10 * * 2", maxCostUsd: "2.50" }),
     );
     expect(posts("chat.postMessage")[0].text).toContain("Typed title");
   });

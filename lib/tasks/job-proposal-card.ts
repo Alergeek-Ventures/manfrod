@@ -96,11 +96,13 @@ function taskSchedule(draft: TaskDraft): string {
   ].join("\n");
 }
 
+export const costLimit = (usd: number) => `Najwyżej $${usd.toFixed(2)} na jedno uruchomienie, potem je przerywam`;
+
 function limits(proposal: Proposal): string {
-  if (proposal.kind === "recurring") return proposal.draft.budget_summary;
-  const { max_checks, deadline, budget_summary } = proposal.draft;
+  if (proposal.kind === "recurring") return costLimit(proposal.draft.max_cost_usd);
+  const { max_checks, deadline, max_cost_usd } = proposal.draft;
   return [
-    budget_summary,
+    costLimit(max_cost_usd),
     ...(max_checks ? [`Najwyżej ${max_checks} sprawdzeń`] : []),
     ...(deadline ? [`Termin: ${formatLocal(new Date(deadline))}`] : []),
   ].join("\n");
@@ -273,7 +275,9 @@ export function proposalInputs(proposal: Proposal): SlackBody[] {
       max: DRAFT_LIMITS.success_criteria,
     }),
     ...scheduleInputs(proposal),
-    input(revision, "budget_summary", "Budżet i limity", draft.budget_summary, { multiline: true, max: DRAFT_LIMITS.budget_summary }),
+    input(revision, "max_cost_usd", "Limit kosztu jednego uruchomienia (USD)", String(draft.max_cost_usd), {
+      hint: "Np. 1 albo 0.5. Gdy uruchomienie tyle wyda, przerywam je",
+    }),
     input(revision, "target_people", "Kogo dotyczy", draft.target_people.join(", "), { optional: true, hint: "Osoby po przecinku" }),
     input(revision, "notify_channel", "Kanał na wyniki", draft.notify_channel ?? "", {
       optional: true,
@@ -294,6 +298,7 @@ const numeric = (value: string) => (value === "" ? NaN : Number(value));
 
 const READERS: Partial<Record<Field, (value: string) => unknown>> = {
   check_every_minutes: numeric,
+  max_cost_usd: (value) => numeric(value.replace(",", ".").replace("$", "").trim()),
   max_checks: (value) => (value === "" ? null : numeric(value)),
   deadline: (value) => (value === "" ? null : (localInstant(value) ?? "")),
   notify_channel: (value) => value || null,
@@ -314,7 +319,7 @@ const FIELD_LABELS: Record<string, string> = {
   check_every_minutes: "Co ile minut",
   max_checks: "Liczba sprawdzeń",
   deadline: "Termin",
-  budget_summary: "Budżet i limity",
+  max_cost_usd: "Limit kosztu",
   target_people: "Kogo dotyczy",
   notify_channel: "Kanał na wyniki",
   target_channel: "Kanał zadania",

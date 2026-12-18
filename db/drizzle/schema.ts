@@ -40,6 +40,7 @@ export const recurringReminders = pgTable("recurring_reminders", {
 	updatedAt: timestamp("updated_at", { mode: 'date' }).default(sql`timezone('UTC'::text, now())`).notNull(),
 	userId: uuid("user_id").notNull(),
 	instructions: text().notNull(),
+	maxCostUsd: numeric("max_cost_usd", { precision: 10, scale:  2 }),
 }, (table) => [
 	index().using("btree", table.enabled.asc().nullsLast().op("bool_ops")),
 	uniqueIndex().using("btree", table.name.asc().nullsLast().op("text_ops")),
@@ -861,6 +862,7 @@ export const agentTasks = pgTable("agent_tasks", {
 	updatedAt: timestamp("updated_at", { mode: 'date' }).default(sql`timezone('UTC'::text, now())`).notNull(),
 	closedAt: timestamp("closed_at", { mode: 'date' }),
 	maxChecks: integer("max_checks"),
+	maxCostUsd: numeric("max_cost_usd", { precision: 10, scale:  2 }),
 }, (table) => [
 	index("agent_tasks_status_index").using("btree", table.status.asc().nullsLast().op("text_ops")),
 	index("agent_tasks_thread_index").using("btree", table.channelId.asc().nullsLast().op("text_ops"), table.threadTs.asc().nullsLast().op("text_ops")),

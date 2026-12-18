@@ -116,6 +116,7 @@ export interface NewRecurringReminder {
   instructions: string;
   timezone?: string;
   enabled?: boolean;
+  maxCostUsd?: string | null;
 }
 
 const isNameTaken = (error: unknown) => {
