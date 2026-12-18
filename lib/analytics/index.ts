@@ -48,6 +48,7 @@ const INTENT_TOOLS = new Set([
   "report-vacation",
   "request-secret",
   "reserve-desk",
+  "resolve-cost-limit",
   "self-modify-status",
   "send-dm",
   "set-channel-summaries",

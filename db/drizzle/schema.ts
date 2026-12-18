@@ -1071,6 +1071,25 @@ export const recurringJobEvents = pgTable("recurring_job_events", {
 	index("recurring_job_events_lookup_idx").using("btree", table.reminderId.asc().nullsLast().op("uuid_ops"), table.recordKey.asc().nullsLast().op("text_ops"), table.insertedAt.desc().nullsFirst().op("timestamp_ops")),
 ]);
 
+export const costLimitStops = pgTable("cost_limit_stops", {
+	id: uuid().defaultRandom().primaryKey().notNull(),
+	ownerUserId: uuid("owner_user_id").notNull(),
+	recurringReminderId: uuid("recurring_reminder_id"),
+	taskId: uuid("task_id"),
+	channelId: text("channel_id").notNull(),
+	threadTs: text("thread_ts"),
+	messageTs: text("message_ts"),
+	limitUsd: numeric("limit_usd", { precision: 10, scale:  2 }).notNull(),
+	spentUsd: numeric("spent_usd", { precision: 10, scale:  2 }).notNull(),
+	status: text().default('pending').notNull(),
+	insertedAt: timestamp("inserted_at", { mode: 'date' }).default(sql`timezone('UTC'::text, now())`).notNull(),
+	updatedAt: timestamp("updated_at", { mode: 'date' }).default(sql`timezone('UTC'::text, now())`).notNull(),
+}, (table) => [
+	index("cost_limit_stops_thread_idx").using("btree", table.channelId.asc().nullsLast().op("text_ops"), table.status.asc().nullsLast().op("text_ops")),
+	check("cost_limit_stops_status_check", sql`status = ANY (ARRAY['pending'::text, 'raised'::text, 'once'::text, 'left'::text])`),
+	check("cost_limit_stops_check", sql`((recurring_reminder_id IS NULL) <> (task_id IS NULL))`),
+]);
+
 export const jobProposals = pgTable("job_proposals", {
 	id: uuid().defaultRandom().primaryKey().notNull(),
 	kind: text().notNull(),
