@@ -1,4 +1,5 @@
 import { logger } from "../log.ts";
+import { mcpFetch } from "./fetch.ts";
 
 const log = logger("Mcp.Client");
 const PROTOCOL_VERSION = "2025-06-18";
@@ -21,7 +22,7 @@ async function rawPost(url: string, auth: McpAuth | null, sessionId: string | nu
   if (typeof auth === "string") headers.authorization = `Bearer ${auth}`;
   else if (auth) headers[auth.header.toLowerCase()] = auth.value;
   if (sessionId) headers["mcp-session-id"] = sessionId;
-  return fetch(url, { method: "POST", headers, body: JSON.stringify(body), signal: AbortSignal.timeout(15_000) });
+  return mcpFetch(url, { method: "POST", headers, body: JSON.stringify(body), signal: AbortSignal.timeout(15_000) });
 }
 
 function parseBody(text: string): Record<string, unknown> | null {

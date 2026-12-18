@@ -7,6 +7,7 @@ import { logger } from "../log.ts";
 import { CHANNEL_AUDIENCES, isChannelAudience, type ChannelAudience } from "../memory/access.ts";
 import { decrypt, encrypt } from "../vault.ts";
 import { discoverName, listTools, type McpAuth, type McpResult, type RemoteTool } from "./client.ts";
+import { mcpFetch } from "./fetch.ts";
 import { discoverLogo } from "./logo.ts";
 
 const { mcpConnections, mcpCustomProviders, mcpOauthClients } = tables;
@@ -25,6 +26,7 @@ export interface Provider {
 }
 
 export const GMAIL = "gmail";
+export const AV_CLOUD = "avcloud";
 const GMAIL_SCOPES = ["https://www.googleapis.com/auth/gmail.readonly", "https://www.googleapis.com/auth/gmail.compose"];
 
 export function builtinProviders(): Provider[] {
@@ -40,6 +42,21 @@ export function builtinProviders(): Provider[] {
       authHeader: null,
       availability: [...CHANNEL_AUDIENCES],
     },
+    ...(config.avCloudMcpUrl
+      ? [
+          {
+            id: AV_CLOUD,
+            name: "AV Cloud",
+            mcpUrl: config.avCloudMcpUrl,
+            mock: false,
+            logoUrl: "/images/mcp/av-cloud.png",
+            custom: false,
+            scope: "mcp",
+            authHeader: null,
+            availability: ["dm", "internal"] satisfies ChannelAudience[],
+          },
+        ]
+      : []),
     ...(config.googleMcpClientId
       ? [
           {
@@ -410,28 +427,67 @@ interface Metadata {
   registrationEndpoint: string | null;
 }
 
-async function fetchMetadata(url: string): Promise<Metadata | null> {
+async function fetchJson(url: string): Promise<Record<string, unknown> | null> {
   try {
-    const response = await fetch(url, { signal: AbortSignal.timeout(10_000) });
-    if (response.status !== 200) return null;
-    const body = (await response.json()) as Record<string, string>;
-    if (!body.authorization_endpoint) return null;
-    return {
-      authorizationEndpoint: body.authorization_endpoint,
-      tokenEndpoint: body.token_endpoint,
-      registrationEndpoint: body.registration_endpoint ?? null,
-    };
+    const response = await mcpFetch(url, { signal: AbortSignal.timeout(10_000) });
+    if (response.status !== 200) {
+      await response.body?.cancel();
+      return null;
+    }
+    return (await response.json()) as Record<string, unknown>;
   } catch {
     return null;
   }
 }
 
+async function fetchMetadata(url: string): Promise<Metadata | null> {
+  const body = await fetchJson(url);
+  if (typeof body?.authorization_endpoint !== "string" || typeof body.token_endpoint !== "string") return null;
+  return {
+    authorizationEndpoint: body.authorization_endpoint,
+    tokenEndpoint: body.token_endpoint,
+    registrationEndpoint: typeof body.registration_endpoint === "string" ? body.registration_endpoint : null,
+  };
+}
+
+function wellKnown(url: string, name: string): string {
+  const { origin, pathname } = new URL(url);
+  const path = pathname.replace(/\/+$/, "");
+  return `${origin}/.well-known/${name}${path}`;
+}
+
+async function metadataAt(issuer: string): Promise<Metadata | null> {
+  const origin = new URL(issuer).origin;
+  const candidates = new Set([
+    wellKnown(issuer, "oauth-authorization-server"),
+    `${origin}/.well-known/oauth-authorization-server`,
+    `${origin}/.well-known/openid-configuration`,
+  ]);
+  for (const candidate of candidates) {
+    const metadata = await fetchMetadata(candidate);
+    if (metadata) return metadata;
+  }
+  return null;
+}
+
+async function protectedResourceIssuer(mcpUrl: string): Promise<string | null> {
+  const candidates = new Set([
+    wellKnown(mcpUrl, "oauth-protected-resource"),
+    `${new URL(mcpUrl).origin}/.well-known/oauth-protected-resource`,
+  ]);
+  for (const candidate of candidates) {
+    const servers = (await fetchJson(candidate))?.authorization_servers;
+    const issuer = Array.isArray(servers) ? servers.find((server) => typeof server === "string" && /^https?:\/\//.test(server)) : null;
+    if (issuer) return issuer as string;
+  }
+  return null;
+}
+
 export async function discoverMetadata(mcpUrl: string): Promise<Metadata | null> {
-  const origin = new URL(mcpUrl).origin;
-  return (
-    (await fetchMetadata(`${origin}/.well-known/oauth-authorization-server`)) ??
-    (await fetchMetadata(`${origin}/.well-known/openid-configuration`))
-  );
+  const atOrigin = await metadataAt(new URL(mcpUrl).origin);
+  if (atOrigin) return atOrigin;
+  const issuer = await protectedResourceIssuer(mcpUrl);
+  return issuer ? metadataAt(issuer) : null;
 }
 
 async function ensureClient(provider: string, mcpUrl: string, redirectUri: string): Promise<McpResult<OauthClient>> {
@@ -442,7 +498,7 @@ async function ensureClient(provider: string, mcpUrl: string, redirectUri: strin
   if (!metadata) return { ok: false, error: "discovery_failed" };
   if (!metadata.registrationEndpoint) return { ok: false, error: "no_dynamic_registration" };
 
-  const response = await fetch(metadata.registrationEndpoint, {
+  const response = await mcpFetch(metadata.registrationEndpoint, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({
@@ -511,7 +567,7 @@ export interface Tokens {
 async function postToken(client: OauthClient, form: Record<string, string>): Promise<McpResult<Tokens>> {
   const body = new URLSearchParams(form);
   if (client.clientSecret) body.set("client_secret", client.clientSecret);
-  const response = await fetch(client.tokenEndpoint, {
+  const response = await mcpFetch(client.tokenEndpoint, {
     method: "POST",
     headers: { "content-type": "application/x-www-form-urlencoded" },
     body,

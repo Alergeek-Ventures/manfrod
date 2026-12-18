@@ -1,3 +1,5 @@
+import { mcpFetch } from "./fetch.ts";
+
 const FETCH_TIMEOUT_MS = 8_000;
 const FALLBACK_PATHS = ["/apple-touch-icon.png", "/favicon.svg", "/favicon.ico"];
 const SHARED_HOSTS = [
@@ -50,7 +52,7 @@ export function iconLinks(html: string, baseUrl: string): string[] {
 
 async function homepageIcons(origin: string): Promise<string[]> {
   try {
-    const response = await fetch(origin, { headers: { accept: "text/html" }, signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
+    const response = await mcpFetch(origin, { headers: { accept: "text/html" }, signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
     if (!response.ok || !(response.headers.get("content-type") ?? "").includes("text/html")) {
       await response.body?.cancel();
       return [];
@@ -63,7 +65,7 @@ async function homepageIcons(origin: string): Promise<string[]> {
 
 async function isImage(url: string): Promise<boolean> {
   try {
-    const response = await fetch(url, { signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
+    const response = await mcpFetch(url, { signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
     await response.body?.cancel();
     return response.ok && (response.headers.get("content-type") ?? "").startsWith("image/");
   } catch {

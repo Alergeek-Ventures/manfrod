@@ -57,6 +57,18 @@ export const config = {
   get googleMcpClientSecret() {
     return env("GOOGLE_MCP_CLIENT_SECRET");
   },
+  get mcpProxyUrl() {
+    return env("MCP_PROXY_URL");
+  },
+  get mcpProxyHosts() {
+    return (env("MCP_PROXY_HOSTS") ?? "")
+      .split(",")
+      .map((host) => host.trim().toLowerCase())
+      .filter((host) => host !== "");
+  },
+  get avCloudMcpUrl() {
+    return env("AV_CLOUD_MCP_URL");
+  },
   get googleApiKey() {
     return env("GOOGLE_API_KEY");
   },
