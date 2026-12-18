@@ -27,6 +27,7 @@ import {
   changeErrors,
   cronProblem,
   DRAFT_LIMITS,
+  MAX_COST_USD,
   foreignFields,
   nextRun,
   parseDraft,
@@ -48,6 +49,7 @@ export {
   changeErrors,
   cronProblem,
   DRAFT_LIMITS,
+  MAX_COST_USD,
   foreignFields,
   JOB_PROPOSAL_CANCEL_ACTION_ID,
   JOB_PROPOSAL_CONFIRM_ACTION_ID,
@@ -401,6 +403,7 @@ export async function confirmJobProposal(
           cron: parsed.draft.cron,
           instructions: recurringInstructions(parsed.draft),
           timezone: parsed.draft.timezone,
+          maxCostUsd: parsed.draft.max_cost_usd.toFixed(2),
         });
         for (const seed of parsed.draft.initial_records) {
           await upsertJobRecord(reminder.id, { recordKey: seed.record_key, label: seed.label, data: seed.data }, tx);
@@ -427,6 +430,7 @@ export async function confirmJobProposal(
         firstCheckAt,
         deadline: parsed.draft.deadline ? new Date(parsed.draft.deadline) : null,
         maxChecks: parsed.draft.max_checks,
+        maxCostUsd: parsed.draft.max_cost_usd,
       });
       const [linked] = await tx
         .update(jobProposals)
@@ -568,7 +572,7 @@ An unconfirmed ${proposal.kind === "recurring" ? "recurring job" : "long-running
 - Goal: ${draft.goal}
 - Success criteria: ${draft.success_criteria}
 - Schedule: ${proposalSchedule(proposal)}
-- Budget / limits: ${draft.budget_summary}
+- Cost limit per run: $${draft.max_cost_usd.toFixed(2)}
 - People: ${draft.target_people.join(", ") || "(only the owner)"}
 - Results channel: ${draft.notify_channel ?? "(default)"}
 - Instructions: ${draft.instructions}

@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { SELF_REVIEW_KIND } from "../../lib/self-review/rules.ts";
-import { DRAFT_LIMITS, foreignFields, PROPOSAL_KINDS, proposeJob } from "../../lib/tasks/job-proposals.ts";
+import { DRAFT_LIMITS, foreignFields, MAX_COST_USD, PROPOSAL_KINDS, proposeJob } from "../../lib/tasks/job-proposals.ts";
 import { privateNote } from "../../lib/tasks/job-privacy.ts";
 import { MAX_CHECK_MINUTES, MAX_CHECKS, MIN_CHECK_MINUTES } from "../../lib/tasks/index.ts";
 import { MAX_RUNS_PER_DAY } from "../../lib/memory/reminders.ts";
@@ -39,11 +39,14 @@ export default defineManfrodTool({
       .min(1)
       .max(DRAFT_LIMITS.instructions)
       .describe("Step-by-step instructions naming the tools to use; for recurring jobs keep state in job records, not hardcoded here"),
-    budget_summary: z
-      .string()
-      .min(1)
-      .max(DRAFT_LIMITS.budget_summary)
-      .describe("Human-readable limits agreed with the user (e.g. max runs/day, max checks, DM rules, background model Sonnet)"),
+    max_cost_usd: z
+      .number()
+      .min(0.01)
+      .max(MAX_COST_USD)
+      .optional()
+      .describe(
+        "Hard cost cap in US dollars for one run (one check of a task); the run is stopped once it spends this much. Defaults to 1",
+      ),
     target_people: z
       .array(z.string().min(1).max(DRAFT_LIMITS.person))
       .max(DRAFT_LIMITS.people)

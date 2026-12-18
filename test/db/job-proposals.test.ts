@@ -39,7 +39,7 @@ const draft = (title: string) => ({
   goal: "Goal",
   success_criteria: "Done",
   instructions: "Do it",
-  budget_summary: "Few checks",
+  max_cost_usd: 1,
   check_every_minutes: 60,
 });
 
