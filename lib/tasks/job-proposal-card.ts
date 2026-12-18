@@ -17,14 +17,13 @@ import {
 export const JOB_PROPOSAL_CONFIRM_ACTION_ID = "job_proposal_confirm";
 export const JOB_PROPOSAL_EDIT_ACTION_ID = "job_proposal_edit";
 export const JOB_PROPOSAL_CANCEL_ACTION_ID = "job_proposal_cancel";
-export const JOB_PROPOSAL_MODAL_CALLBACK_ID = "job_proposal_modal";
 
 const FIELD = "input";
 const BLOCK_PREFIX = "job_proposal_";
 const SECTION_CHARS = 2900;
 const HEADER_CHARS = 150;
 const STEPS_CHARS = 1500;
-const MODAL_INPUT_CHARS = 3000;
+const INPUT_CHARS = 3000;
 
 const clip = (text: string, max: number) => (text.length > max ? `${text.slice(0, max - 1)}…` : text);
 
@@ -144,7 +143,7 @@ function statusNote(proposal: Proposal, firstRunAt: Date | null | undefined): st
       : "";
     return `:white_check_mark: Utworzono${first}${proposal.createdEntityId ? ` (ID \`${proposal.createdEntityId}\`)` : ""}`;
   }
-  return "Nic jeszcze nie działa. Kliknij przycisk albo napisz mi w tym wątku, co zmienić. Tę propozycję możesz zobaczyć, zmienić i zatwierdzić tylko Ty.";
+  return "Nic jeszcze nie działa. Popraw pola i kliknij Stwórz albo napisz mi w tym wątku, co zmienić. Tę propozycję możesz zobaczyć, zmienić i zatwierdzić tylko Ty.";
 }
 
 export const proposalText = (proposal: Proposal) => {
@@ -175,15 +174,21 @@ export function proposalBlocks(proposal: Proposal, { names = new Map(), firstRun
   const shown = `${proposal.id}:${proposal.revision}`;
   const text = (value: string) => withoutPings(fromMarkdown(value), names);
   const seeds = proposal.kind === "recurring" ? proposal.draft.initial_records : [];
+  const body = pending
+    ? proposalInputs(proposal)
+    : [
+        section("Cel", text(draft.goal)),
+        section(proposal.kind === "recurring" ? "Dobry przebieg, gdy" : "Gotowe, gdy", text(draft.success_criteria)),
+        section("Harmonogram", proposal.kind === "recurring" ? recurringSchedule(proposal.draft, false) : taskSchedule(proposal.draft)),
+        section("Budżet i limity", text(limits(proposal))),
+        section("Kogo dotyczy i gdzie piszę", text(audience(proposal, names))),
+        section("Co robię krok po kroku", clip(text(draft.instructions), STEPS_CHARS)),
+      ];
   return [
     { type: "header", text: plain(clip(withoutPings(draft.title, names), HEADER_CHARS)) },
     context(KIND_LABEL[proposal.kind]),
-    section("Cel", text(draft.goal)),
-    section(proposal.kind === "recurring" ? "Dobry przebieg, gdy" : "Gotowe, gdy", text(draft.success_criteria)),
-    section("Harmonogram", proposal.kind === "recurring" ? recurringSchedule(proposal.draft, pending) : taskSchedule(proposal.draft)),
-    section("Budżet i limity", text(limits(proposal))),
-    section("Kogo dotyczy i gdzie piszę", text(audience(proposal, names))),
-    section("Co robię krok po kroku", clip(text(draft.instructions), STEPS_CHARS)),
+    ...body,
+    ...(pending ? [context(text(audience(proposal, names)))] : []),
     ...(seeds.length > 0
       ? [context(`Na start zapiszę ${seeds.length} rekordów: ${text(seeds.map((seed) => seed.label || seed.record_key).join(", "))}`)]
       : []),
@@ -194,7 +199,6 @@ export function proposalBlocks(proposal: Proposal, { names = new Map(), firstRun
             type: "actions",
             elements: [
               button(JOB_PROPOSAL_CONFIRM_ACTION_ID, "Stwórz", shown, "primary"),
-              button(JOB_PROPOSAL_EDIT_ACTION_ID, "Edytuj", shown),
               button(JOB_PROPOSAL_CANCEL_ACTION_ID, "Anuluj", shown, "danger"),
             ],
           },
@@ -203,7 +207,7 @@ export function proposalBlocks(proposal: Proposal, { names = new Map(), firstRun
   ];
 }
 
-type ModalField = keyof DraftChanges;
+type Field = keyof DraftChanges;
 
 interface InputOptions {
   multiline?: boolean;
@@ -212,11 +216,15 @@ interface InputOptions {
   max?: number;
 }
 
-function input(field: ModalField, label: string, value: string, { multiline, optional, hint, max }: InputOptions = {}): SlackBody {
-  if (value.length > MODAL_INPUT_CHARS) return context(`*${label}*: tekst jest za długi na to okno, zmień go, pisząc do mnie w wątku.`);
+const fieldPrefix = (revision: number) => `${BLOCK_PREFIX}${revision}_`;
+const blockId = (revision: number, field: Field) => `${fieldPrefix(revision)}${field}`;
+
+function input(revision: number, field: Field, label: string, value: string, options: InputOptions = {}): SlackBody {
+  const { multiline, optional, hint, max } = options;
+  if (value.length > INPUT_CHARS) return context(`*${label}*: tekst jest za długi na to pole, zmień go, pisząc do mnie w wątku.`);
   return {
     type: "input",
-    block_id: `${BLOCK_PREFIX}${field}`,
+    block_id: blockId(revision, field),
     optional: optional ?? false,
     label: plain(label),
     ...(hint ? { hint: plain(hint) } : {}),
@@ -224,70 +232,55 @@ function input(field: ModalField, label: string, value: string, { multiline, opt
       type: "plain_text_input",
       action_id: FIELD,
       ...(multiline ? { multiline: true } : {}),
-      ...(max ? { max_length: Math.min(max, MODAL_INPUT_CHARS) } : {}),
+      ...(max ? { max_length: Math.min(max, INPUT_CHARS) } : {}),
       ...(value ? { initial_value: value } : {}),
     },
   };
 }
 
 function scheduleInputs(proposal: Proposal): SlackBody[] {
+  const { revision } = proposal;
   if (proposal.kind === "recurring") {
     const { cron, timezone, name } = proposal.draft;
     return [
-      input("cron", "Harmonogram (cron)", cron, {
+      input(revision, "cron", "Harmonogram (cron)", cron, {
         hint: "Minuta, godzina, dzień miesiąca, miesiąc, dzień tygodnia. 0 9 * * 1 to poniedziałki o 9:00, 0 8 * * 1-5 to dni robocze o 8:00",
       }),
-      input("timezone", "Strefa czasowa", timezone),
-      input("name", "Nazwa techniczna", name, { max: DRAFT_LIMITS.name, hint: "Unikalna, np. raport_tygodniowy" }),
+      context(recurringSchedule(proposal.draft, true)),
+      input(revision, "timezone", "Strefa czasowa", timezone),
+      input(revision, "name", "Nazwa techniczna", name, { max: DRAFT_LIMITS.name, hint: "Unikalna, np. raport_tygodniowy" }),
     ];
   }
   const { check_every_minutes, max_checks, deadline } = proposal.draft;
   return [
-    input("check_every_minutes", "Co ile minut sprawdzać", String(check_every_minutes)),
-    input("max_checks", "Najwyżej ile sprawdzeń", max_checks === null ? "" : String(max_checks), { optional: true }),
-    input("deadline", "Termin", deadline ? formatLocal(new Date(deadline)) : "", {
+    input(revision, "check_every_minutes", "Co ile minut sprawdzać", String(check_every_minutes)),
+    context(taskSchedule(proposal.draft)),
+    input(revision, "max_checks", "Najwyżej ile sprawdzeń", max_checks === null ? "" : String(max_checks), { optional: true }),
+    input(revision, "deadline", "Termin", deadline ? formatLocal(new Date(deadline)) : "", {
       optional: true,
       hint: "Czas warszawski, RRRR-MM-DD GG:MM, np. 2026-02-04 15:00",
     }),
   ];
 }
 
-export function proposalModal(proposal: Proposal): SlackBody {
-  const { draft } = proposal;
-  return {
-    type: "modal",
-    callback_id: JOB_PROPOSAL_MODAL_CALLBACK_ID,
-    private_metadata: JSON.stringify({
-      proposalId: proposal.id,
-      kind: proposal.kind,
-      channelId: proposal.channelId,
-      threadTs: proposal.threadTs,
+export function proposalInputs(proposal: Proposal): SlackBody[] {
+  const { draft, revision } = proposal;
+  return [
+    input(revision, "title", "Tytuł", draft.title, { max: DRAFT_LIMITS.title }),
+    input(revision, "goal", "Cel", draft.goal, { multiline: true, max: DRAFT_LIMITS.goal }),
+    input(revision, "success_criteria", proposal.kind === "recurring" ? "Dobry przebieg, gdy" : "Gotowe, gdy", draft.success_criteria, {
+      multiline: true,
+      max: DRAFT_LIMITS.success_criteria,
     }),
-    title: plain("Edytuj propozycję"),
-    submit: plain("Zapisz"),
-    close: plain("Wróć"),
-    blocks: [
-      input("title", "Tytuł", draft.title, { max: DRAFT_LIMITS.title }),
-      input("goal", "Cel", draft.goal, { multiline: true, max: DRAFT_LIMITS.goal }),
-      input("success_criteria", proposal.kind === "recurring" ? "Dobry przebieg, gdy" : "Gotowe, gdy", draft.success_criteria, {
-        multiline: true,
-        max: DRAFT_LIMITS.success_criteria,
-      }),
-      ...scheduleInputs(proposal),
-      input("budget_summary", "Budżet i limity", draft.budget_summary, { multiline: true, max: DRAFT_LIMITS.budget_summary }),
-      input("target_people", "Kogo dotyczy", draft.target_people.join(", "), { optional: true, hint: "Osoby po przecinku" }),
-      input("notify_channel", "Kanał na wyniki", draft.notify_channel ?? "", {
-        optional: true,
-        hint: "Nazwa albo ID kanału, w którym jesteś. Puste: wyniki zostają u Ciebie albo w wątku zadania",
-      }),
-      input("instructions", "Co robię krok po kroku", draft.instructions, { multiline: true, max: DRAFT_LIMITS.instructions }),
-    ],
-  };
-}
-
-export interface ProposalSubmission {
-  proposalId: string;
-  changes: DraftChanges;
+    ...scheduleInputs(proposal),
+    input(revision, "budget_summary", "Budżet i limity", draft.budget_summary, { multiline: true, max: DRAFT_LIMITS.budget_summary }),
+    input(revision, "target_people", "Kogo dotyczy", draft.target_people.join(", "), { optional: true, hint: "Osoby po przecinku" }),
+    input(revision, "notify_channel", "Kanał na wyniki", draft.notify_channel ?? "", {
+      optional: true,
+      hint: "Nazwa albo ID kanału, w którym jesteś. Puste: wyniki zostają u Ciebie albo w wątku zadania",
+    }),
+    input(revision, "instructions", "Co robię krok po kroku", draft.instructions, { multiline: true, max: DRAFT_LIMITS.instructions }),
+  ];
 }
 
 const LOCAL_TIME = /^(\d{4}-\d{2}-\d{2})[ T]([01]?\d|2[0-3]):([0-5]\d)$/;
@@ -299,7 +292,7 @@ function localInstant(value: string): string | null {
 
 const numeric = (value: string) => (value === "" ? NaN : Number(value));
 
-const READERS: Partial<Record<ModalField, (value: string) => unknown>> = {
+const READERS: Partial<Record<Field, (value: string) => unknown>> = {
   check_every_minutes: numeric,
   max_checks: (value) => (value === "" ? null : numeric(value)),
   deadline: (value) => (value === "" ? null : (localInstant(value) ?? "")),
@@ -311,58 +304,49 @@ const READERS: Partial<Record<ModalField, (value: string) => unknown>> = {
       .filter(Boolean),
 };
 
-const MODAL_FIELDS: ModalField[] = [
-  "title",
-  "goal",
-  "success_criteria",
-  "cron",
-  "timezone",
-  "name",
-  "check_every_minutes",
-  "max_checks",
-  "deadline",
-  "budget_summary",
-  "target_people",
-  "notify_channel",
-  "instructions",
-];
+const FIELD_LABELS: Record<string, string> = {
+  title: "Tytuł",
+  goal: "Cel",
+  success_criteria: "Kryterium",
+  cron: "Harmonogram",
+  timezone: "Strefa czasowa",
+  name: "Nazwa techniczna",
+  check_every_minutes: "Co ile minut",
+  max_checks: "Liczba sprawdzeń",
+  deadline: "Termin",
+  budget_summary: "Budżet i limity",
+  target_people: "Kogo dotyczy",
+  notify_channel: "Kanał na wyniki",
+  target_channel: "Kanał zadania",
+  target_thread_ts: "Wątek zadania",
+  instructions: "Kroki",
+};
+
+export const describeErrors = (errors: DraftErrors) =>
+  Object.entries(errors)
+    .map(([field, message]) => `${FIELD_LABELS[field] ?? field}: ${message}`)
+    .join("; ");
 
 const DEADLINE_FORMAT = "Podaj datę i godzinę jako RRRR-MM-DD GG:MM, np. 2026-02-04 15:00";
 
-function onlyEdited(payload: SlackBody, changes: DraftChanges): DraftChanges {
-  const blocks: SlackBody[] = payload.view?.blocks ?? [];
-  const values = payload.view?.state?.values ?? {};
-  return Object.fromEntries(
-    Object.entries(changes).filter(([field]) => {
-      const blockId = `${BLOCK_PREFIX}${field}`;
-      const shown = blocks.find((block) => block.block_id === blockId);
-      return !shown || String(shown.element?.initial_value ?? "").trim() !== String(values[blockId]?.[FIELD]?.value ?? "").trim();
-    }),
-  );
-}
+type Values = Record<string, Record<string, { value?: string | null }>>;
 
-export function readProposalSubmission(payload: SlackBody): { submission: ProposalSubmission } | { errors: DraftErrors } {
-  let meta: { proposalId?: string; kind?: ProposalKind };
-  try {
-    meta = JSON.parse(payload.view?.private_metadata || "{}") as { proposalId?: string; kind?: ProposalKind };
-  } catch {
-    return { errors: { [`${BLOCK_PREFIX}title`]: "Nie udało się odczytać formularza, otwórz go jeszcze raz" } };
-  }
-  const { proposalId, kind } = meta;
-  if (!proposalId || (kind !== "recurring" && kind !== "task"))
-    return { errors: { [`${BLOCK_PREFIX}title`]: "Nie udało się odczytać formularza, otwórz go jeszcze raz" } };
-  const values = payload.view?.state?.values ?? {};
+export function readProposalInputs(proposal: Proposal, values: Values): { changes: DraftChanges } | { errors: DraftErrors } {
+  const shown = new Map(
+    proposalInputs(proposal).flatMap((block) =>
+      block.type === "input" ? [[block.block_id as string, String(block.element?.initial_value ?? "")] as const] : [],
+    ),
+  );
+  const typed = [...shown].flatMap(([id, initial]) => {
+    const entry = values[id]?.[FIELD];
+    if (!entry) return [];
+    const value = String(entry.value ?? "").trim();
+    return value === initial.trim() ? [] : [[id.slice(fieldPrefix(proposal.revision).length) as Field, value] as const];
+  });
   const changes = Object.fromEntries(
-    MODAL_FIELDS.flatMap((field) => {
-      const block = values[`${BLOCK_PREFIX}${field}`];
-      if (!block) return [];
-      const value = String(block[FIELD]?.value ?? "").trim();
-      return [[field, READERS[field] ? READERS[field](value) : value]];
-    }),
+    typed.map(([field, value]) => [field, READERS[field] ? READERS[field](value) : value]),
   ) as DraftChanges;
-  const errors = changeErrors(kind, changes);
+  const errors = changeErrors(proposal.kind, changes);
   if (changes.deadline === "") errors.deadline = DEADLINE_FORMAT;
-  if (Object.keys(errors).length > 0)
-    return { errors: Object.fromEntries(Object.entries(errors).map(([field, message]) => [`${BLOCK_PREFIX}${field}`, message])) };
-  return { submission: { proposalId, changes: onlyEdited(payload, changes) } };
+  return Object.keys(errors).length > 0 ? { errors } : { changes };
 }

@@ -22,7 +22,7 @@ const formatErrors = (errors: Record<string, string>) =>
 export default defineManfrodTool({
   keepSecretPlaceholders: true,
   description:
-    "Propose a new recurring job or long-running task by showing an interactive Slack card with Stwórz / Edytuj / Anuluj buttons (or updating the pending one in this thread). In a channel only the person who asked sees the card. Always use this in live Slack conversations before creating a recurring job or task: nothing runs until that person, and nobody else, confirms on the card or explicitly in chat. Keep simple one-off reminders on set-reminder instead.",
+    "Propose a new recurring job or long-running task by showing an interactive Slack card whose fields the person can edit in place, with Stwórz / Anuluj buttons (or updating the pending one in this thread). In a channel only the person who asked sees the card. Always use this in live Slack conversations before creating a recurring job or task: nothing runs until that person, and nobody else, confirms on the card or explicitly in chat. Keep simple one-off reminders on set-reminder instead.",
   inputSchema: z.object({
     kind: z
       .enum(PROPOSAL_KINDS)
@@ -104,6 +104,6 @@ export default defineManfrodTool({
     if (!result.ok) {
       return `Could not propose job: ${result.errors ? formatErrors(result.errors) : (result.error ?? "unknown error")}${note}`;
     }
-    return `${result.replaced ? "Updated the pending proposal and showed its card" : "Showed the proposal card"} (${result.proposal.id}) in this thread. Do not repeat its fields; tell the person in one short sentence to review the card and click Stwórz / Edytuj / Anuluj or reply here with changes.${note}`;
+    return `${result.replaced ? "Updated the pending proposal and showed its card" : "Showed the proposal card"} (${result.proposal.id}) in this thread. Do not repeat its fields; tell the person in one short sentence to review the card and edit the fields and click Stwórz or Anuluj, or reply here with changes.${note}`;
   },
 });
