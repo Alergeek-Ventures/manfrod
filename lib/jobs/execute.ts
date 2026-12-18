@@ -12,7 +12,7 @@ import { isEnabled } from "../nudges/store.ts";
 import { continueProactive, deliverProactive } from "../proactive.ts";
 import { RECURRING_KEY_PREFIX } from "../proactive-limits.ts";
 import { get as getRoutine } from "../routines.ts";
-import { runTaskCheck } from "../tasks/run.ts";
+import { RERUN_NOTE, runTaskCheck, type Rerun } from "../tasks/run.ts";
 import { formatLocal } from "../time.ts";
 
 export class JobError extends Error {}
@@ -55,8 +55,11 @@ async function sendProactiveOrThrow(
 }
 
 async function runRecurringReminder(args: Record<string, string>) {
+  await runRecurringJob(args.recurring_reminder_id, args.user_id);
+}
+
+export async function runRecurringJob(reminderId: string, userId: string, rerun: Rerun | null = null): Promise<void> {
   const log = logger("TriggerWorker");
-  const { recurring_reminder_id: reminderId, user_id: userId } = args;
   log.info(`TriggerWorker: executing recurring reminder '${reminderId}' for user ${userId}`);
   const reminder = await getRecurringReminder(userId, reminderId);
   if (!reminder) {
@@ -68,10 +71,11 @@ async function runRecurringReminder(args: Record<string, string>) {
     return;
   }
   const prompt = `[Recurring Reminder: ${reminder.name}]\n\n${reminder.instructions}`.trim();
-  await sendProactiveOrThrow(userId, prompt, `recurring:${reminder.name}`, {
+  await sendProactiveOrThrow(userId, rerun ? `${prompt}${RERUN_NOTE}` : prompt, `recurring:${reminder.name}`, {
     kind: "trigger",
     key: `${RECURRING_KEY_PREFIX}${reminder.id}`,
-    attributes: { recurringReminderId: reminder.id },
+    ...(rerun ? { capped: false } : {}),
+    attributes: { recurringReminderId: reminder.id, ...(rerun ? { costLimitUsd: String(rerun.costLimitUsd) } : {}) },
   });
 }
 

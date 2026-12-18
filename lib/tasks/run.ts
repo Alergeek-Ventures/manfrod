@@ -114,7 +114,14 @@ async function contactsOf(task: AgentTask): Promise<Contact[]> {
   return contacts.reverse();
 }
 
-export async function runTaskCheck(taskId: string): Promise<void> {
+export interface Rerun {
+  costLimitUsd: number;
+}
+
+export const RERUN_NOTE =
+  "\n\nThe previous run was stopped by its cost limit before it finished. Check what it already did and finish only what is left.";
+
+export async function runTaskCheck(taskId: string, rerun: Rerun | null = null): Promise<void> {
   const found = await getTask(taskId);
   if (!found || found.status !== "active") return;
   const owner = await getUser(found.ownerUserId);
@@ -122,10 +129,10 @@ export async function runTaskCheck(taskId: string): Promise<void> {
     await closeTask(found, "failed", "The person who created the task no longer exists.");
     return;
   }
-  const task = await markChecked(found);
+  const task = rerun ? found : await markChecked(found);
   const final = isFinalCheck(task);
-  if (!final) await scheduleCheck(task, new Date(Date.now() + task.checkEveryMinutes * 60_000));
-  const prompt = checkPrompt({
+  if (!rerun && !final) await scheduleCheck(task, new Date(Date.now() + task.checkEveryMinutes * 60_000));
+  const check = checkPrompt({
     task,
     owner,
     updates: await recentUpdates(task.id),
@@ -134,15 +141,17 @@ export async function runTaskCheck(taskId: string): Promise<void> {
     final,
     language: (await channelLanguage(task.channelId)).name,
   });
+  const prompt = rerun ? `${check}${RERUN_NOTE}` : check;
   const fallback = task.readableLevels.length > 0 && task.writeAccess.length > 0 ? null : await readOnlyAccess(owner.id, task.channelId);
   const access = {
     taskId: task.id,
     readableLevels: task.readableLevels.length > 0 ? task.readableLevels : fallback!.readableLevels,
     writeAccess: task.writeAccess.length > 0 ? task.writeAccess : fallback!.writeAccess,
+    ...(rerun ? { costLimitUsd: String(rerun.costLimitUsd) } : {}),
   };
   if (task.threadTs) {
     await agentRuntime().startHeadless(
-      `task-check:${task.id}:${task.checks}`,
+      `task-check:${task.id}:${task.checks}${rerun ? `:rerun:${Date.now()}` : ""}`,
       prompt,
       userAuth(owner.id, owner.slackId, { kind: TASK_KIND, channelId: task.channelId, threadTs: task.threadTs, ...access }),
       [],
