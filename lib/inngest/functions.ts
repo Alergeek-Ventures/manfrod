@@ -200,12 +200,14 @@ const flushBuffer = inngest.createFunction(
     }),
 );
 
-const mcpExpiry = cronFunction("mcp-expiry", "15 * * * *", async () => {
+const MCP_REFRESH_AHEAD_MS = 30 * 60_000;
+
+const mcpExpiry = cronFunction("mcp-expiry", "7,27,47 * * * *", async () => {
   const all = await listAllConnectionsWithProvider();
   const failing: Record<string, string> = {};
   for (const { connection, provider } of all) {
     if (provider.authHeader || awaitsReconnect(connection)) continue;
-    const token = await ensureValidToken(connection);
+    const token = await ensureValidToken(connection, MCP_REFRESH_AHEAD_MS);
     if (!token.ok) failing[`${provider.id}/${connection.userId}`] = await handleTokenFailure(connection.userId, provider, token.error);
   }
   logger("McpExpiryWorker").info(`McpExpiryWorker: checked ${all.length} connection(s)`);
