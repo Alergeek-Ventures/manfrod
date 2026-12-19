@@ -371,32 +371,47 @@ export function mcpAvailability(
   return awaitsReconnect(connection) ? "reconnect" : "usable";
 }
 
-export async function ensureValidToken(connection: McpConnection): Promise<McpResult<string>> {
+const TOKEN_MARGIN_MS = 60_000;
+
+const expiresWithin = ({ expiresAt }: Pick<McpConnection, "expiresAt">, marginMs: number) =>
+  expiresAt !== null && expiresAt.getTime() - Date.now() < marginMs;
+
+export async function ensureValidToken(connection: McpConnection, marginMs = TOKEN_MARGIN_MS): Promise<McpResult<string>> {
   if (awaitsReconnect(connection)) {
     return { ok: false, error: connection.status === "disconnected" ? "disconnected" : "expired" };
   }
   if (!connection.accessToken) return { ok: false, error: "no_token" };
-  if (connection.expiresAt && connection.expiresAt.getTime() - Date.now() < 60_000) return refreshToken(connection);
+  if (expiresWithin(connection, marginMs)) return refreshToken(connection);
   return { ok: true, value: connection.accessToken };
 }
 
 export async function refreshToken(connection: McpConnection): Promise<McpResult<string>> {
   if (!connection.refreshToken) return { ok: false, error: "no_refresh_token" };
-  const tokens = await refresh(connection.provider, connection.refreshToken);
-  if (!tokens.ok) {
-    if (tokens.error !== "rejected") return tokens;
-    const latest = await getConnection(connection.userId, connection.provider);
-    const rotated = latest?.status === "connected" && latest.accessToken && latest.refreshToken !== connection.refreshToken;
-    return rotated ? { ok: true, value: latest.accessToken! } : tokens;
-  }
-  const updated = await saveTokens(connection.userId, connection.provider, {
-    accessToken: tokens.value.accessToken,
-    refreshToken: tokens.value.refreshToken ?? connection.refreshToken,
-    expiresAt: tokens.value.expiresIn ? new Date(Date.now() + tokens.value.expiresIn * 1000) : null,
-    status: "connected",
-    notifiedExpiredAt: null,
+  const client = await getOauthClient(connection.provider);
+  if (!client) return { ok: false, error: "client_not_registered" };
+  // Refresh tokens are single-use: a second use makes the server revoke the whole connection.
+  return db.transaction(async (tx) => {
+    const [row] = await tx.select().from(mcpConnections).where(eq(mcpConnections.id, connection.id)).for("update");
+    if (!row) return { ok: false, error: "disconnected" };
+    const latest = withPlainTokens(row);
+    if (awaitsReconnect(latest)) return { ok: false, error: latest.status };
+    const refreshedMeanwhile = latest.accessToken !== connection.accessToken && !expiresWithin(latest, TOKEN_MARGIN_MS);
+    if (latest.accessToken && refreshedMeanwhile) return { ok: true, value: latest.accessToken };
+    if (!latest.refreshToken) return { ok: false, error: "no_refresh_token" };
+    const tokens = await requestRefresh(client, latest.refreshToken);
+    if (!tokens.ok) return tokens;
+    const { accessToken, refreshToken: rotated, expiresIn } = tokens.value;
+    await tx
+      .update(mcpConnections)
+      .set({
+        ...encryptedTokens({ accessToken, refreshToken: rotated ?? latest.refreshToken }),
+        expiresAt: expiresIn ? new Date(Date.now() + expiresIn * 1000) : null,
+        status: "connected",
+        notifiedExpiredAt: null,
+      })
+      .where(eq(mcpConnections.id, row.id));
+    return { ok: true, value: accessToken };
   });
-  return { ok: true, value: updated.accessToken! };
 }
 
 type OauthClient = Pick<McpOauthClient, "clientId" | "clientSecret" | "authorizationEndpoint" | "tokenEndpoint"> & {
@@ -607,11 +622,8 @@ export async function exchangeCode(provider: string, code: string, codeVerifier:
   });
 }
 
-export async function refresh(provider: string, token: string) {
-  const client = await getOauthClient(provider);
-  if (!client) return { ok: false as const, error: "client_not_registered" };
-  return postToken(client, { grant_type: "refresh_token", refresh_token: token, client_id: client.clientId });
-}
+const requestRefresh = (client: OauthClient, token: string) =>
+  postToken(client, { grant_type: "refresh_token", refresh_token: token, client_id: client.clientId });
 
 const toolCache = new Map<string, { tools: RemoteTool[]; expiresAt: number }>();
 const TOOL_CACHE_TTL_MS = 5 * 60 * 1000;
