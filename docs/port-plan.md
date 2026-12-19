@@ -115,7 +115,7 @@ test/                  vitest (unit + DB tests behind TEST_DATABASE_URL)
 | `firmowid-evening-scheduler`, `firmowid-morning-scheduler` | `0 9 * * 1-5`, `0 21 * * 0-4` |
 | `analytics-rollup` | `25 * * * *` |
 | `gitleaks-refresh` | `0 3 * * *` |
-| `mcp-expiry` | `15 * * * *` |
+| `mcp-expiry` | `7,27,47 * * * *` |
 | `maintenance` | `*/5 * * * *` (re-dispatch undispatched jobs, prune state) |
 | `events-cleanup` | `40 * * * *` |
 
