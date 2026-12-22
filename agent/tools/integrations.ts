@@ -15,6 +15,7 @@ import {
   updateIssue,
 } from "../../lib/linear/calls.ts";
 import { channelKaneoScope, KANEO_TOOL_ACCESS, KANEO_TOOL_NAMES, type KaneoToolName } from "../../lib/kaneo/scope.ts";
+import { ANSWERED_BY_REPLY, isAnsweredTask, isKaneoReply } from "../../lib/kaneo/reply-guard.ts";
 import { KANEO_TOOLS, kaneoDescription, kaneoInputSchema, kaneoProjectForPerson } from "../lib/kaneo.ts";
 import { linearProjectForPerson, linearRequester } from "../lib/linear.ts";
 import { toolCtx } from "../../lib/agent/context.ts";
@@ -131,6 +132,7 @@ interface TrackerCall {
   userId: string;
   sessionKey: string | null;
   projectId: string | null;
+  kaneoTicket?: string | null;
 }
 
 function runLinearTool(name: LinearToolName, input: LinearInput, { kind, userId, sessionKey, projectId }: TrackerCall) {
@@ -163,7 +165,12 @@ function linearTools(
   return tools;
 }
 
-function runKaneoTool(name: KaneoToolName, input: Record<string, any>, { kind, userId, sessionKey, projectId }: TrackerCall) {
+function runKaneoTool(
+  name: KaneoToolName,
+  input: Record<string, any>,
+  { kind, userId, sessionKey, projectId, kaneoTicket = null }: TrackerCall,
+) {
+  if (name === "kaneo-comment-task" && isAnsweredTask(kaneoTicket, input.identifier)) return Promise.resolve(ANSWERED_BY_REPLY);
   const use = { toolName: name, userId, sessionKey, ...(KANEO_TOOL_ACCESS[name].write ? { keepPlaceholders: true } : {}) };
   return runGuarded(kind, use, input, async (resolved) => {
     if (projectId) return KANEO_TOOLS[name].run(projectId, resolved, userId);
@@ -172,14 +179,14 @@ function runKaneoTool(name: KaneoToolName, input: Record<string, any>, { kind, u
   });
 }
 
-function kaneoTools(projectId: string | null, kind: string, userId: string, sessionKey: string | null) {
+function kaneoTools(projectId: string | null, kind: string, userId: string, sessionKey: string | null, kaneoTicket: string | null) {
   const dm = projectId === null;
   const tools: Record<string, any> = {};
   for (const name of KANEO_TOOL_NAMES) {
     tools[name] = defineTool({
       description: kaneoDescription(name, dm),
       inputSchema: kaneoInputSchema(name, dm),
-      execute: (input: Record<string, any>) => runKaneoTool(name, input, { kind, userId, sessionKey, projectId }),
+      execute: (input: Record<string, any>) => runKaneoTool(name, input, { kind, userId, sessionKey, projectId, kaneoTicket }),
     });
   }
   return tools;
@@ -188,11 +195,11 @@ function kaneoTools(projectId: string | null, kind: string, userId: string, sess
 export default defineDynamic({
   events: {
     "turn.started": async (_event, ctx) => {
-      const { userId, msgCtx, sessionKey, kind } = toolCtx(ctx);
+      const { userId, msgCtx, sessionKey, kind, kaneoTicket } = toolCtx(ctx);
 
       const mcp = await dynamicToolSet("MCP", async () => {
         const tools: Record<string, any> = {};
-        if (!userId) return tools;
+        if (!userId || isKaneoReply(kind)) return tools;
         for (const remote of await listUserMcpTools(userId, await channelAudience(msgCtx.channel))) {
           const toolName = remote.name;
           const providerId = remote.providerId;
@@ -221,7 +228,7 @@ export default defineDynamic({
       const kaneo = await dynamicToolSet("Kaneo", async () => {
         const scope = await channelKaneoScope(msgCtx.channel);
         if (!scope || scope.kind === "none") return {};
-        return kaneoTools(scope.kind === "project" ? scope.projectId : null, kind, userId, sessionKey);
+        return kaneoTools(scope.kind === "project" ? scope.projectId : null, kind, userId, sessionKey, kaneoTicket);
       });
 
       const entries = { ...mcp, ...linear, ...kaneo };

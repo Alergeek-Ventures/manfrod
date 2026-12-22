@@ -1,3 +1,4 @@
+import { kaneoRefusal, refusedInKaneoReply } from "../kaneo/reply-guard.ts";
 import { runWithSecrets, type SecretUse } from "../secrets.ts";
 
 export const REHEARSAL_KIND = "rehearsal";
@@ -58,5 +59,6 @@ export function simulated(toolName: string, input: unknown): string {
 
 export async function runGuarded<I, R>(kind: string, use: SecretUse, input: I, execute: (resolved: I) => Promise<R>): Promise<R | string> {
   if (blockedInRehearsal(kind, use.toolName)) return simulated(use.toolName, input);
+  if (refusedInKaneoReply(kind, use.toolName)) return kaneoRefusal(use.toolName);
   return runWithSecrets(use, input, execute);
 }

@@ -160,7 +160,7 @@ describe("Kaneo tools in a project channel", () => {
           title: "New",
           userId: "m2",
           dueDate: "2026-12-23T23:00:00.000Z",
-          description: "_via Manfrod, requested by Mateusz_",
+          description: "_Requested by Mateusz_",
           priority: "no-priority",
           status: "to-do",
         },
@@ -222,7 +222,7 @@ describe("Kaneo tools in a DM", () => {
     const tools = await toolsIn("D1");
     expect(tools["kaneo-comment-task"].inputSchema.shape).toHaveProperty("channel");
     expect(await tools["kaneo-comment-task"].execute({ channel: "#manfrod", identifier: "MAN-7", body: "hi" }, {})).toContain("MAN-7");
-    expect(writes()).toEqual([{ call: "POST /comment/t1", body: { content: "hi\n\n_via Manfrod, requested by Mateusz_" } }]);
+    expect(writes()).toEqual([{ call: "POST /comment/t1", body: { content: "hi\n\n_Requested by Mateusz_" } }]);
   });
 
   it("refuse a channel the person is not in, an unknown person and a channel without Kaneo", async () => {

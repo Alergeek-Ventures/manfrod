@@ -35,7 +35,7 @@ async function pickerBlocks(slackUserId: string): Promise<{ blocks: unknown[]; s
   if (!projects.ok) return message(`Nie udało się pobrać projektów z Kaneo: ${projects.error}`);
   if (projects.value.length === 0) {
     return message(
-      `Nie ma projektu Kaneo, do którego dostęp macie i Ty (${user.email}), i Manfrod. Dodajcie w Kaneo brakującą osobę do workspace'u.`,
+      `Nie ma projektu Kaneo, do którego dostęp macie i Ty (${user.email}), i Manfrod. Sprawdź w Kaneo, czy jesteś w tym workspace i czy aplikacja Manfrod jest w nim zainstalowana (Settings → Workspace → Apps) z dostępem do projektu.`,
     );
   }
   return {

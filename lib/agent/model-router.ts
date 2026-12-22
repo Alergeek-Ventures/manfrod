@@ -1,6 +1,7 @@
 import { experimental_decide as decide, wrapLanguageModel, type ModelMessage } from "ai";
 import { config } from "../config.ts";
 import { AGENT_FALLBACK_MODEL, AGENT_MODEL, BRAIN_MODEL, openrouterProvider } from "../llm/index.ts";
+import { KANEO_REPLY_KIND } from "../kaneo/reply-guard.ts";
 import { singleToolResultBreakpoint } from "../llm/cache-breakpoints.ts";
 import { logger } from "../log.ts";
 import { TIME_NOTE_HEADER } from "./prompts.ts";
@@ -86,7 +87,7 @@ export async function chooseRoute(messages: readonly ModelMessage[]): Promise<Ro
   }
 }
 
-const ROUTED_KINDS = new Set(["slack", "rehearsal"]);
+const ROUTED_KINDS = new Set(["slack", "rehearsal", KANEO_REPLY_KIND]);
 
 export async function routeStep(sessionId: string, messages: readonly ModelMessage[], kind = "slack") {
   const userMessages = messages.filter((message) => message.role === "user").length;

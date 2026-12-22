@@ -40,7 +40,7 @@ const button = (actionId: string, label: string, extra: Record<string, unknown>)
 
 function renderKaneo(project: Project, connection: KaneoConnection): { text: string; blocks: unknown[] } {
   const text = config.kaneoApiKey
-    ? `🟢 *Kaneo połączone* — projekt *${connection.kaneoProjectName}* (${connection.workspaceName}). Manfrod może czytać, tworzyć, zmieniać i komentować zadania. Żeby przejść na Lineara, najpierw odłącz Kaneo.`
+    ? `🟢 *Kaneo połączone* — projekt *${connection.kaneoProjectName}* (${connection.workspaceName}). Manfrod może czytać, tworzyć, zmieniać i komentować zadania, a w Kaneo reaguje na wzmianki i przypisania. Żeby przejść na Lineara, najpierw odłącz Kaneo.`
     : `🟡 *Kaneo podpięte* — projekt *${connection.kaneoProjectName}*, ale brakuje \`KANEO_API_KEY\`, więc nie działa.`;
   const elements = [
     ...(config.kaneoApiKey ? [button(KANEO_CONNECT_ACTION_ID, "Zmień projekt", { value: project.id })] : []),

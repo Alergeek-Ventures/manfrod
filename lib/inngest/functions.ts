@@ -14,6 +14,9 @@ import { processAllBuckets, reviewProcessedGraph } from "../memory/retrospector.
 import { deleteCommitsBefore } from "../github/store.ts";
 import { backfillRepository, COMMIT_RETENTION_DAYS, completePush, pendingBackfills, syncAll, syncInstallation } from "../github/sync.ts";
 import { runHolidayCheck } from "../holidays.ts";
+import { claimBatch, pruneKaneoEvents } from "../kaneo/events.ts";
+import { collectReply, giveUp, startReply } from "../kaneo/reply.ts";
+import { syncKaneo } from "../kaneo/sync.ts";
 import { runDeskPlan, runDeskPlanHeadsUp } from "../office/plan-cron.ts";
 import { deleteSandboxFilesOlderThan } from "../sandbox-files.ts";
 import { runRehearsals } from "../rehearsal/index.ts";
@@ -45,6 +48,7 @@ import {
   type GithubInstallationChangedData,
   type GithubPushTruncatedData,
   type JobScheduledData,
+  type KaneoEventReceivedData,
   type McpTokenUnavailableData,
   type SelfModifyPullChangedData,
   type SessionActivityData,
@@ -172,6 +176,38 @@ const selfModifyAutoMerge = inngest.createFunction(
 );
 cronFunctions.add(selfModifyAutoMerge);
 
+const KANEO_CHECKS = [...Array(12).fill("5s"), ...Array(12).fill("15s"), ...Array(32).fill("30s")] as string[];
+const KANEO_BATCHES_PER_RUN = 5;
+
+const kaneoReply = inngest.createFunction(
+  {
+    id: "kaneo-reply",
+    triggers: [{ event: EVENTS.kaneoEventReceived }],
+    debounce: { key: "event.data.taskId", period: "5s" },
+    concurrency: { key: "event.data.taskId", limit: 1 },
+    retries: 3,
+  },
+  async ({ event, step }) => {
+    const { taskId } = event.data as KaneoEventReceivedData;
+    const batches: string[] = [];
+    for (let round = 1; round <= KANEO_BATCHES_PER_RUN; round += 1) {
+      const batchId = await step.run(`claim-${round}`, () => claimBatch(taskId));
+      if (!batchId) break;
+      batches.push(batchId);
+      const sessionId = await step.run(`start-${round}`, () => startReply(batchId));
+      if (!sessionId) continue;
+      let finished = false;
+      for (const [index, delay] of KANEO_CHECKS.entries()) {
+        await step.sleep(`wait-${round}-${index + 1}`, delay);
+        finished = await step.run(`collect-${round}-${index + 1}`, () => collectReply(batchId, sessionId));
+        if (finished) break;
+      }
+      if (!finished) await step.run(`give-up-${round}`, () => giveUp(batchId, sessionId));
+    }
+    return { taskId, batches };
+  },
+);
+
 const extractSessionFn = inngest.createFunction(
   {
     id: "extract-session",
@@ -286,6 +322,7 @@ const cleanup = cronFunction("events-cleanup", "40 * * * *", async () => {
   await deleteSandboxFilesOlderThan(30);
   await pruneProactivePosts();
   await prunePendingBindings();
+  await pruneKaneoEvents(30);
 });
 
 const allFunctions = [
@@ -300,6 +337,7 @@ const allFunctions = [
   githubInstallationSync,
   githubPushComplete,
   githubSync,
+  kaneoReply,
   extractSessionFn,
   flushBuffer,
   cronFunction("retrospection", "5 */3 * * *", async () => {
@@ -329,6 +367,7 @@ const allFunctions = [
   selfModifyAutoMerge,
   cronFunction("self-modify-rehearsals", "*/5 * * * *", async () => ({ live: await detectLive(), ...(await runRehearsals()) })),
   cronFunction("capability-sync", "*/10 * * * *", () => syncCapabilityRequests()),
+  cronFunction("kaneo-sync", "*/5 * * * *", () => syncKaneo()),
   cronFunction("gitleaks-refresh", "0 3 * * *", () => refreshGitleaks()),
   cronFunction("self-review", SELF_REVIEW_CRONS, () => selfReviewCycle()),
   cronFunction("self-review-outreach", "30 9 * * 1-5", () => selfReviewMorning()),

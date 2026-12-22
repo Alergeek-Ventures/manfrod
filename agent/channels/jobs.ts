@@ -20,7 +20,7 @@ function run(request: Request, args: RouteHandlerArgs) {
         return events;
       },
       endSession: async (sessionId) => {
-        await args.attachSession(sessionId).reset({ reason: "Rehearsal finished" });
+        await args.attachSession(sessionId).reset({ reason: "Run finished" });
       },
       waitUntil: (task) => args.waitUntil(task),
     },

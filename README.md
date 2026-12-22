@@ -84,14 +84,25 @@ installed workspace.
 
 ## 📋 Kaneo
 
-A project uses either Linear or Kaneo, never both. Set `KANEO_API_KEY` to an API
-key of a bot account that belongs to the workspaces Manfrod should reach
-(`KANEO_URL` defaults to `https://kaneo.alergeek.cloud`). The `/linear-status`
-card then also offers Kaneo, and `/kaneo-status` opens the same card. A person can
-connect only a Kaneo project they can access themselves, matched by e-mail. Tasks
-and comments are written as the bot and say who asked for them. Kaneo allows 100
-requests a minute per key and keeps no "updated at" on tasks, so the weekly
-summary and evening hours read the history of the last 10 tasks in each column.
+Manfrod works in Kaneo as one app with its own identity. Create it in Kaneo under
+*Settings → Workspace → Apps* with the webhook URL `https://<host>/kaneo/webhook`,
+make it public so other workspaces can install it, and set `KANEO_API_KEY` (the app's
+key) and `KANEO_WEBHOOK_SECRET` (its signing secret). `KANEO_URL` defaults to
+`https://kaneo.alergeek.cloud`.
+
+Each project connects its own Kaneo project: `/linear-status` in a project channel
+(`/kaneo-status` opens the same card) offers the projects of the workspaces that
+installed the app. A project uses either Linear or Kaneo, never both, and a person can
+connect only a Kaneo project they can access themselves, matched by e-mail.
+
+Manfrod answers in the task when someone mentions it, assigns it a task or comments
+on a task assigned to it. The person must be known on Slack under the same e-mail and
+be in the project's channel, and the run gets that channel's access. When the project
+has a channel shared with a client, that is the one that counts. Only the tools in
+`lib/kaneo/reply-guard.ts` work in such a run.
+
+Kaneo keeps no "updated at" on tasks, so the weekly summary and evening hours read
+the history of the last 10 tasks in each column.
 
 ## 📧 Gmail
 

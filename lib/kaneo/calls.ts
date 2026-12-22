@@ -3,9 +3,11 @@ import { dateIsoInZone, formatLocal } from "../time.ts";
 import * as client from "./client.ts";
 import type { KaneoActivity, KaneoColumn, KaneoTask, KResult } from "./client.ts";
 import { getConnection, type KaneoConnection, taskUrlBase, ticketId } from "./index.ts";
+import { readable, withoutSecrets } from "./text.ts";
 import { type ResolvedFields, resolveState, resolveTaskFields, type TaskFields, VIRTUAL_STATES } from "./resolve.ts";
 
 const SHOWN_COMMENTS = 10;
+const REPLY_COMMENTS = 50;
 const HISTORY_LIMIT = 100;
 
 async function withConnection(projectId: string, run: (connection: KaneoConnection) => Promise<string>): Promise<string> {
@@ -30,7 +32,7 @@ function formatTask(connection: KaneoConnection, columns: KaneoColumn[], task: K
   return `${ticketId(connection, task.number)} [${stateName(columns, task.status)}] ${task.title} (${assignee ?? "unassigned"}) — ${taskUrl(connection, task.number)}`;
 }
 
-const via = (requester: Requester | null) => (requester?.name ? `\n\n_via Manfrod, requested by ${requester.name}_` : "");
+const via = (requester: Requester | null) => (requester?.name ? `\n\n_Requested by ${requester.name}_` : "");
 
 function findTask(connection: KaneoConnection, identifier: string): Promise<KResult<KaneoTask | null>> {
   const wanted = identifier.trim();
@@ -50,40 +52,54 @@ export const listTasks = (projectId: string, limit?: number, state?: string) =>
     return tasks.value.map((task) => formatTask(connection, columns.value, task)).join("\n") || "Brak zadań.";
   });
 
+async function describeTask(connection: KaneoConnection, task: KaneoTask, shownComments: number): Promise<string> {
+  const [columns, history, comments, labels] = await Promise.all([
+    client.listColumns(connection.kaneoProjectId),
+    client.taskActivity(task.id, HISTORY_LIMIT),
+    client.taskComments(task.id),
+    client.taskLabels(task.id),
+  ]);
+  const since = history.ok ? statusSince(task, history.value) : null;
+  return [
+    formatTask(connection, columns.ok ? columns.value : [], task),
+    [
+      since ? `In this status since ${formatLocal(new Date(since))}` : "Status date unknown",
+      `priority: ${task.priority}`,
+      task.dueDate ? `due ${dateIsoInZone(new Date(task.dueDate))}` : "",
+      labels.ok && labels.value.length > 0 ? `labels: ${labels.value.map((label) => label.name).join(", ")}` : "",
+    ]
+      .filter(Boolean)
+      .join(" · "),
+    withoutSecrets(task.description ?? "") || "(no description)",
+    comments.ok
+      ? comments.value.length > 0
+        ? `Latest comments:\n${comments.value
+            .slice(-shownComments)
+            .map((comment) => `- ${comment.user?.name ?? "?"}, ${formatLocal(new Date(comment.createdAt))}: ${readable(comment.content)}`)
+            .join("\n")}`
+        : "No comments."
+      : `Comments could not be read: ${comments.error}`,
+  ].join("\n");
+}
+
 export const getTask = (projectId: string, identifier: string) =>
   withConnection(projectId, async (connection) => {
     const found = await findTask(connection, identifier);
     if (!found.ok) return `Nie udało się pobrać zadania z Kaneo: ${found.error}`;
-    const task = found.value;
-    if (!task) return notFound(identifier);
-    const [columns, history, comments, labels] = await Promise.all([
-      client.listColumns(connection.kaneoProjectId),
-      client.taskActivity(task.id, HISTORY_LIMIT),
-      client.taskComments(task.id),
-      client.taskLabels(task.id),
-    ]);
-    const since = history.ok ? statusSince(task, history.value) : null;
-    return [
-      formatTask(connection, columns.ok ? columns.value : [], task),
-      [
-        since ? `In this status since ${formatLocal(new Date(since))}` : "Status date unknown",
-        `priority: ${task.priority}`,
-        task.dueDate ? `due ${dateIsoInZone(new Date(task.dueDate))}` : "",
-        labels.ok && labels.value.length > 0 ? `labels: ${labels.value.map((label) => label.name).join(", ")}` : "",
-      ]
-        .filter(Boolean)
-        .join(" · "),
-      task.description?.trim() || "(no description)",
-      comments.ok
-        ? comments.value.length > 0
-          ? `Latest comments:\n${comments.value
-              .slice(-SHOWN_COMMENTS)
-              .map((comment) => `- ${comment.user?.name ?? "?"}, ${formatLocal(new Date(comment.createdAt))}: ${comment.content}`)
-              .join("\n")}`
-          : "No comments."
-        : `Comments could not be read: ${comments.error}`,
-    ].join("\n");
+    return found.value ? describeTask(connection, found.value, SHOWN_COMMENTS) : notFound(identifier);
   });
+
+export async function taskForReply(
+  connection: KaneoConnection,
+  taskId: string,
+): Promise<KResult<{ ticket: string; description: string } | null>> {
+  const found = await client.getTaskById(taskId, connection.kaneoProjectId);
+  if (!found.ok || !found.value) return found as KResult<null>;
+  return {
+    ok: true,
+    value: { ticket: ticketId(connection, found.value.number), description: await describeTask(connection, found.value, REPLY_COMMENTS) },
+  };
+}
 
 export const searchTasks = (projectId: string, term: string, limit?: number) =>
   withConnection(projectId, async (connection) => {

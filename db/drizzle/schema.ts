@@ -492,6 +492,23 @@ export const projectKaneoConnections = pgTable("project_kaneo_connections", {
 	uniqueIndex().using("btree", table.projectId.asc().nullsLast().op("uuid_ops")),
 ]);
 
+export const kaneoEvents = pgTable("kaneo_events", {
+	id: text().primaryKey().notNull(),
+	taskId: text("task_id").notNull(),
+	actorId: text("actor_id"),
+	payload: jsonb().notNull(),
+	status: text().default('received').notNull(),
+	batchId: text("batch_id"),
+	sessionId: text("session_id"),
+	outcome: text(),
+	receivedAt: timestamp("received_at", { mode: 'date' }).default(sql`timezone('UTC'::text, now())`).notNull(),
+	startedAt: timestamp("started_at", { mode: 'date' }),
+}, (table) => [
+	index().using("btree", table.batchId.asc().nullsLast().op("text_ops")),
+	index().using("btree", table.receivedAt.asc().nullsLast().op("timestamp_ops")),
+	index().using("btree", table.taskId.asc().nullsLast().op("text_ops")).where(sql`(status = 'received'::text)`),
+]);
+
 export const linearInstallations = pgTable("linear_installations", {
 	id: uuid().defaultRandom().primaryKey().notNull(),
 	organizationId: text("organization_id").notNull(),

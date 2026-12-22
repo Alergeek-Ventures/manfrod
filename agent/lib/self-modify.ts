@@ -4,6 +4,7 @@ import { getUser, isAdmin } from "../../lib/accounts.ts";
 import type { ToolCtx } from "../../lib/agent/context.ts";
 import type { SelfReviewFinding } from "../../lib/db/schema.ts";
 import { ACTIVE_STATUSES, SELF_REVIEW_KIND, SELF_REVIEW_SLACK_ID } from "../../lib/self-review/rules.ts";
+import { isKaneoReply } from "../../lib/kaneo/reply-guard.ts";
 import { isRehearsal } from "../../lib/rehearsal/guard.ts";
 import { SELF_MODIFY_BRANCH_PREFIX } from "../../lib/self-modify-pulls.ts";
 import { getFinding } from "../../lib/self-review/store.ts";
@@ -42,7 +43,11 @@ const BLOCKED = [
   "lib/github/",
   "lib/inngest/functions.ts",
   "lib/inngest/runtime.ts",
+  "lib/kaneo/audience.ts",
+  "lib/kaneo/reply-guard.ts",
+  "lib/kaneo/webhook.ts",
   "app/github/",
+  "app/kaneo/",
   "app/(panel)/admin/access/actions.ts",
   "lib/sandboxes.ts",
   "lib/secrets.ts",
@@ -84,6 +89,7 @@ export type Requester = { kind: "admin"; name: string | null } | { kind: "self_r
 
 export async function authorize(ctx: ToolCtx): Promise<Requester | string> {
   if (isRehearsal(ctx.kind)) return "Self-modify does not run in a rehearsal.";
+  if (isKaneoReply(ctx.kind)) return "Self-modify can't be started from Kaneo, only from Slack.";
   const user = await getUser(ctx.userId);
   if (isAdmin(user)) return { kind: "admin", name: user?.name ?? null };
   if (ctx.kind === SELF_REVIEW_KIND && ctx.findingId && user?.slackId === SELF_REVIEW_SLACK_ID) {

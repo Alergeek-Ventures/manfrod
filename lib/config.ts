@@ -84,6 +84,9 @@ export const config = {
   get linearClientSecret() {
     return env("LINEAR_CLIENT_SECRET");
   },
+  get kaneoWebhookSecret() {
+    return env("KANEO_WEBHOOK_SECRET");
+  },
   get kaneoUrl() {
     return (env("KANEO_URL") ?? "https://kaneo.alergeek.cloud").replace(/\/$/, "");
   },

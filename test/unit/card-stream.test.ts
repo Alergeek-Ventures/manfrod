@@ -37,6 +37,7 @@ const ctx = (overrides: Partial<ToolCtx> & { channel?: string | null; threadTs?:
   taskId: null,
   capabilityRequestId: null,
   recurringReminderId: null,
+  kaneoTicket: null,
 });
 
 const elements = [

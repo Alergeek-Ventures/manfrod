@@ -335,6 +335,7 @@ const ctx = (channel: string, threadTs: string): ToolCtx => ({
   taskId: null,
   capabilityRequestId: null,
   recurringReminderId: null,
+  kaneoTicket: null,
 });
 
 const posted = () => api.post.mock.calls.filter(([endpoint]) => endpoint === "chat.postMessage").map(([, body]) => body as Body);
