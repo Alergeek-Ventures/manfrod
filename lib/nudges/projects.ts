@@ -2,14 +2,13 @@ import { and, eq, isNotNull, isNull } from "drizzle-orm";
 import { db, tables } from "../db/index.ts";
 import { projectGithubWeek } from "../github/activity.ts";
 import { describePeriod, upcomingPeriods } from "../holidays.ts";
-import { teamActivity } from "../linear/calls.ts";
-import type { TeamActivity } from "../linear/client.ts";
 import { logger } from "../log.ts";
 import { resolveForRead } from "../memory/access.ts";
 import { listNodesByDate } from "../memory/nodes.ts";
 import { channelHistory, fetchUserName, listChannels, listFullThread, post, type SlackBody } from "../slack/api.ts";
 import { fromMarkdown } from "../slack/mrkdwn.ts";
 import { addDays, isoWeek, localToday, zonedToUtc } from "../time.ts";
+import { type TrackerActivity, trackerActivity } from "../trackers/activity.ts";
 import { decide } from "./compose.ts";
 import { channelSettings, markSummarized } from "./store.ts";
 import { routineText } from "../routines.ts";
@@ -20,7 +19,7 @@ const MAX_MESSAGES = 60;
 const MESSAGE_CHARS = 300;
 const NOTE_CHARS = 400;
 const THREAD_REPLIES = 5;
-const LINEAR_LOOKBACK_DAYS = 14;
+const TRACKER_LOOKBACK_DAYS = 14;
 const MIN_COMPLETED_ISSUES = 2;
 
 const log = logger("Nudges.Projects");
@@ -37,10 +36,10 @@ async function internalProjectChannels() {
   return rows.filter((row) => !seen.has(row.channelId) && seen.add(row.channelId));
 }
 
-export const linearInUse = (activity: TeamActivity, since: Date) =>
+export const trackerInUse = (activity: Pick<TrackerActivity, "issues">, since: Date) =>
   activity.issues.filter((issue) => issue.completedAt && new Date(issue.completedAt) >= since).length >= MIN_COMPLETED_ISSUES;
 
-export function describeIssues(activity: TeamActivity, since: Date): string {
+export function describeIssues(activity: Pick<TrackerActivity, "issues">, since: Date): string {
   return activity.issues
     .filter((issue) => new Date(issue.updatedAt) >= since)
     .map(
@@ -50,11 +49,11 @@ export function describeIssues(activity: TeamActivity, since: Date): string {
     .join("\n");
 }
 
-export function linkIssues(text: string, team: Pick<TeamActivity, "key" | "urlKey">): string {
-  const key = team.key.replace(/[^A-Za-z0-9]/g, "");
+export function linkIssues(text: string, tracker: Pick<TrackerActivity, "key" | "issueUrlBase">): string {
+  const key = tracker.key.replace(/[^A-Za-z0-9]/g, "");
   if (!key) return text;
   const identifier = new RegExp(`(?<![\\w/|-])(${key}-\\d+)(?![\\w-])(?![^<>]*>)`, "g");
-  return text.replace(identifier, (match) => `<https://linear.app/${team.urlKey}/issue/${match}|${match}>`);
+  return text.replace(identifier, (match) => `<${tracker.issueUrlBase}/${match}|${match}>`);
 }
 
 async function channelActivity(channelId: string, since: string): Promise<string> {
@@ -105,16 +104,16 @@ export async function runProjectSummaries(today = localToday()): Promise<number>
         await markSummarized(channel.channelId, period);
         continue;
       }
-      const lookback = new Date(Date.now() - LINEAR_LOOKBACK_DAYS * 86_400_000);
-      const linear = await teamActivity(channel.projectId!, lookback);
-      const issues = linear && linearInUse(linear, lookback) ? describeIssues(linear, weekStart) : "";
+      const lookback = new Date(Date.now() - TRACKER_LOOKBACK_DAYS * 86_400_000);
+      const tracker = await trackerActivity(channel.projectId!, lookback);
+      const issues = tracker && trackerInUse(tracker, lookback) ? describeIssues(tracker, weekStart) : "";
       const context = [
         `Project: ${channel.project}`,
         notes.length > 0
           ? `Notes from your memory this week:\n${notes.map((node) => `- ${node.insertedAt.toISOString().slice(0, 10)}: ${clip(node.content, NOTE_CHARS)}`).join("\n")}`
           : "",
         activity ? `Channel messages this week:\n${activity}` : "",
-        issues ? `Linear issues updated this week:\n${issues}` : "",
+        issues ? `${tracker!.tracker} issues updated this week:\n${issues}` : "",
         code.commits ? `GitHub commits this week (all branches):\n${code.commits}` : "",
         code.pulls ? `GitHub pull requests updated this week:\n${code.pulls}` : "",
         nextWeek,
@@ -129,7 +128,7 @@ export async function runProjectSummaries(today = localToday()): Promise<number>
       });
       if (decision?.send) {
         const text = fromMarkdown(decision.message);
-        const sent = await post("chat.postMessage", { channel: channel.channelId, text: linear ? linkIssues(text, linear) : text });
+        const sent = await post("chat.postMessage", { channel: channel.channelId, text: tracker ? linkIssues(text, tracker) : text });
         if (!sent.ok) {
           log.warn(`Nudges.Projects: could not post to ${channel.channelId}: ${sent.error}`);
           continue;

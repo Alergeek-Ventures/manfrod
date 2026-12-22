@@ -38,6 +38,7 @@ import {
   officeMembers,
   officePresence,
   officeVisits,
+  projectKaneoConnections,
   projectLinearConnections,
   projects,
   recurringJobEvents,
@@ -91,6 +92,7 @@ export type McpOauthClient = typeof mcpOauthClients.$inferSelect;
 export type GoogleIdentity = typeof googleIdentities.$inferSelect;
 export type KalafiorniaConnection = typeof kalafiorniaConnections.$inferSelect;
 export type ProjectLinearConnection = typeof projectLinearConnections.$inferSelect;
+export type ProjectKaneoConnection = typeof projectKaneoConnections.$inferSelect;
 export type LinearInstallation = typeof linearInstallations.$inferSelect;
 export type Job = typeof jobs.$inferSelect;
 export type AgentSecret = typeof agentSecrets.$inferSelect;

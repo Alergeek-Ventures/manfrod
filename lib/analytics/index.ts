@@ -75,6 +75,12 @@ const INTENT_TOOLS = new Set([
   "linear-create-issue",
   "linear-update-issue",
   "linear-comment-issue",
+  "kaneo-list-tasks",
+  "kaneo-get-task",
+  "kaneo-search-tasks",
+  "kaneo-create-task",
+  "kaneo-update-task",
+  "kaneo-comment-task",
 ]);
 
 const { usageDailyRollups: usage, activityDailyRollups: activity, toolDailyRollups: toolRollups, users } = tables;

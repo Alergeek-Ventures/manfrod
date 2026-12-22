@@ -6,6 +6,8 @@ import type { Project } from "../db/schema.ts";
 import { logger } from "../log.ts";
 import { openDm, post, respond } from "../slack/api.ts";
 import type { LResult, Team } from "./client.ts";
+import { getConnection as getKaneoConnection, type KaneoConnection } from "../kaneo/index.ts";
+import { OTHER_TRACKER_CONNECTED } from "../trackers/exclusive.ts";
 import { connect, getConnection, installedTeams, type LinearConnection } from "./index.ts";
 import { type InstallIntent, installLink } from "./oauth.ts";
 
@@ -14,6 +16,8 @@ export const CONNECT_CALLBACK_ID = "linear_connect_modal";
 export const INSTALL_ACTION_ID = "linear_install";
 export const OPEN_LINEAR_ACTION_ID = "linear_open";
 export const PICK_TEAM_ACTION_ID = "linear_pick_team";
+export const KANEO_CONNECT_ACTION_ID = "kaneo_connect";
+export const KANEO_DISCONNECT_ACTION_ID = "kaneo_disconnect";
 const TEAM_BLOCK_ID = "team_block";
 const TEAM_ACTION_ID = "team_select";
 
@@ -34,15 +38,36 @@ const button = (actionId: string, label: string, extra: Record<string, unknown>)
   ...extra,
 });
 
+function renderKaneo(project: Project, connection: KaneoConnection): { text: string; blocks: unknown[] } {
+  const text = config.kaneoApiKey
+    ? `🟢 *Kaneo połączone* — projekt *${connection.kaneoProjectName}* (${connection.workspaceName}). Manfrod może czytać, tworzyć, zmieniać i komentować zadania, a w Kaneo reaguje na wzmianki i przypisania. Żeby przejść na Lineara, najpierw odłącz Kaneo.`
+    : `🟡 *Kaneo podpięte* — projekt *${connection.kaneoProjectName}*, ale brakuje \`KANEO_API_KEY\`, więc nie działa.`;
+  const elements = [
+    ...(config.kaneoApiKey ? [button(KANEO_CONNECT_ACTION_ID, "Zmień projekt", { value: project.id })] : []),
+    button(KANEO_DISCONNECT_ACTION_ID, "Odłącz", { value: project.id, style: "danger" }),
+  ];
+  return {
+    text,
+    blocks: [
+      { type: "section", text: { type: "mrkdwn", text } },
+      { type: "actions", elements },
+    ],
+  };
+}
+
 async function render(project: Project): Promise<{ text: string; blocks: unknown[] }> {
+  const kaneo = await getKaneoConnection(project.id);
+  if (kaneo) return renderKaneo(project, kaneo);
   const connection = await getConnection(project.id);
   const canInstall = Boolean(config.linearClientId);
-  const text = statusText(project, connection, canInstall);
+  const offerKaneo = !connection && Boolean(config.kaneoApiKey);
+  const text = `${statusText(project, connection, canInstall)}${offerKaneo ? "\nMożesz też podpiąć projekt z Kaneo. Projekt ma jeden tracker naraz." : ""}`;
   const buttons = [
     ...(connection?.mode === "app" ? [button("linear_connect", "Zmień zespół", { value: project.id })] : []),
     ...(connection?.mode !== "app" && canInstall
       ? [button(INSTALL_ACTION_ID, "Połącz z Linearem", { value: project.id, style: "primary" })]
       : []),
+    ...(offerKaneo ? [button(KANEO_CONNECT_ACTION_ID, "Połącz z Kaneo", { value: project.id })] : []),
     ...(connection ? [button("linear_disconnect", "Disconnect", { value: project.id, style: "danger" })] : []),
   ];
   const blocks: unknown[] = [{ type: "section", text: { type: "mrkdwn", text } }];
@@ -151,9 +176,11 @@ function resultText(project: Project | null, result: LResult<LinearConnection>):
   if (result.ok)
     return `🟢 Linear połączony z projektem \`${project?.slug ?? "?"}\` — zespół *${result.value.linearTeamName ?? result.value.linearTeamId}*.`;
   if (result.error === "not_installed" || result.error === "expired")
-    return "❌ Autoryzacja aplikacji Manfrod w Linearze wygasła — uruchom `/linear-status` i połącz ponownie.";
+    return "❌ Autoryzacja aplikacji Manfrod w Linearze wygasła — uruchom `/manfrod connect` i połącz ponownie.";
+  if (result.error === OTHER_TRACKER_CONNECTED)
+    return "❌ Ten projekt ma podpięte Kaneo. Odłącz je przez `/manfrod connect`, zanim połączysz Lineara.";
   log.error(`Linear.Status: connect failed: ${result.error}`);
-  return "❌ Nie udało się zapisać połączenia z Linear — uruchom `/linear-status` i spróbuj ponownie.";
+  return "❌ Nie udało się zapisać połączenia z Linear — uruchom `/manfrod connect` i spróbuj ponownie.";
 }
 
 async function connectAs(slackUserId: string, projectId: string, installationId: string, teamId: string) {

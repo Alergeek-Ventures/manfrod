@@ -1,6 +1,7 @@
 import { experimental_decide as decide, wrapLanguageModel, type ModelMessage } from "ai";
 import { config } from "../config.ts";
 import { AGENT_FALLBACK_MODEL, AGENT_MODEL, BRAIN_MODEL, openrouterProvider } from "../llm/index.ts";
+import { KANEO_REPLY_KIND } from "../kaneo/reply-guard.ts";
 import { singleToolResultBreakpoint } from "../llm/cache-breakpoints.ts";
 import { logger } from "../log.ts";
 import { TIME_NOTE_HEADER } from "./prompts.ts";
@@ -18,7 +19,7 @@ const ROUTES = {
     model: AGENT_MODEL,
     fallback: AGENT_FALLBACK_MODEL,
     criteria:
-      "Default for almost everything: small talk, normal conversation, questions about the team, projects, clients or memory, summaries of a thread or channel, reminders, desks, notes, calendar, Linear and GitHub lookups or edits, drafting messages, checks of long-running tasks, setting up recurring jobs, and any task that takes a handful of tool calls, even when it touches clients, money or access.",
+      "Default for almost everything: small talk, normal conversation, questions about the team, projects, clients or memory, summaries of a thread or channel, reminders, desks, notes, calendar, Linear, Kaneo and GitHub lookups or edits, drafting messages, checks of long-running tasks, setting up recurring jobs, and any task that takes a handful of tool calls, even when it touches clients, money or access.",
   },
   opus: {
     model: BRAIN_MODEL,
@@ -86,7 +87,7 @@ export async function chooseRoute(messages: readonly ModelMessage[]): Promise<Ro
   }
 }
 
-const ROUTED_KINDS = new Set(["slack", "rehearsal"]);
+const ROUTED_KINDS = new Set(["slack", "rehearsal", KANEO_REPLY_KIND]);
 
 export async function routeStep(sessionId: string, messages: readonly ModelMessage[], kind = "slack") {
   const userMessages = messages.filter((message) => message.role === "user").length;

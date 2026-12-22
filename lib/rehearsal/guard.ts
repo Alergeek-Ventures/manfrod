@@ -1,3 +1,4 @@
+import { kaneoRefusal, refusedInKaneoReply } from "../kaneo/reply-guard.ts";
 import { runWithSecrets, type SecretUse } from "../secrets.ts";
 
 export const REHEARSAL_KIND = "rehearsal";
@@ -14,6 +15,9 @@ export const READ_ONLY_TOOLS: ReadonlySet<string> = new Set([
   "github-commits",
   "github-pulls",
   "github-repositories",
+  "kaneo-get-task",
+  "kaneo-list-tasks",
+  "kaneo-search-tasks",
   "linear-get-issue",
   "linear-list-cycles",
   "linear-list-issues",
@@ -55,5 +59,6 @@ export function simulated(toolName: string, input: unknown): string {
 
 export async function runGuarded<I, R>(kind: string, use: SecretUse, input: I, execute: (resolved: I) => Promise<R>): Promise<R | string> {
   if (blockedInRehearsal(kind, use.toolName)) return simulated(use.toolName, input);
+  if (refusedInKaneoReply(kind, use.toolName)) return kaneoRefusal(use.toolName);
   return runWithSecrets(use, input, execute);
 }

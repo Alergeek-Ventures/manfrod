@@ -118,8 +118,9 @@ describe("rehearsal guard", () => {
 
   it("allows only tools that exist and read", () => {
     const linear = ["linear-get-issue", "linear-list-cycles", "linear-list-issues", "linear-list-projects", "linear-search-issues"];
+    const kaneo = ["kaneo-get-task", "kaneo-list-tasks", "kaneo-search-tasks"];
     for (const name of READ_ONLY_TOOLS) {
-      if (linear.includes(name)) continue;
+      if (linear.includes(name) || kaneo.includes(name)) continue;
       expect(existsSync(`agent/tools/${name}.ts`), name).toBe(true);
     }
     for (const name of [

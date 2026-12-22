@@ -34,6 +34,7 @@ const ctx = (channel: string, threadTs: string): ToolCtx => ({
   taskId: null,
   capabilityRequestId: null,
   recurringReminderId: null,
+  kaneoTicket: null,
 });
 
 const invalidBlocks = { ok: false, body: {}, error: "invalid_blocks" };

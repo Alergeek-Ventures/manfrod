@@ -131,7 +131,7 @@ describe("parseDecision", () => {
 });
 
 describe("linkIssues", () => {
-  const team = { key: "BLA", urlKey: "blaise" };
+  const team = { key: "BLA", issueUrlBase: "https://linear.app/blaise/issue" };
 
   it("links bare identifiers of the team and leaves existing links alone", () => {
     expect(linkIssues("w toku (BLA-164), potem BLA-16 i ABC-1", team)).toBe(

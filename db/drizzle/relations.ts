@@ -1,5 +1,5 @@
 import { relations } from "drizzle-orm/relations";
-import { conversations, nodes, projects, users, recurringReminders, links, auditEvents, messages, desks, deskReservations, officeLayouts, officeMembers, officePresence, officeVisits, deskPlans, projectMemberships, facts, mcpCustomProviders, googleIdentities, userTokens, channelMappings, mcpConnections, usageDailyRollups, activityDailyRollups, threadKicks, messageFeedback, kalafiorniaConnections, projectLinearConnections, linearInstallations, agentSecrets, session, account, selfReviewCases, selfReviewFindings, nudgeDeliveries, nudgePreferences, recurringJobRecords, recurringJobEvents, jobProposals, absences, holidayPlans } from "./schema";
+import { conversations, nodes, projects, users, recurringReminders, links, auditEvents, messages, desks, deskReservations, officeLayouts, officeMembers, officePresence, officeVisits, deskPlans, projectMemberships, facts, mcpCustomProviders, googleIdentities, userTokens, channelMappings, mcpConnections, usageDailyRollups, activityDailyRollups, threadKicks, messageFeedback, kalafiorniaConnections, projectLinearConnections, projectKaneoConnections, linearInstallations, agentSecrets, session, account, selfReviewCases, selfReviewFindings, nudgeDeliveries, nudgePreferences, recurringJobRecords, recurringJobEvents, jobProposals, absences, holidayPlans } from "./schema";
 
 export const nodesRelations = relations(nodes, ({one, many}) => ({
 	conversation: one(conversations, {
@@ -40,6 +40,7 @@ export const projectsRelations = relations(projects, ({many}) => ({
 	projectMemberships: many(projectMemberships),
 	channelMappings: many(channelMappings),
 	projectLinearConnections: many(projectLinearConnections),
+	projectKaneoConnections: many(projectKaneoConnections),
 }));
 
 export const usersRelations = relations(users, ({one, many}) => ({
@@ -72,6 +73,7 @@ export const usersRelations = relations(users, ({one, many}) => ({
 	messageFeedbacks: many(messageFeedback),
 	kalafiorniaConnections: many(kalafiorniaConnections),
 	projectLinearConnections: many(projectLinearConnections),
+	projectKaneoConnections: many(projectKaneoConnections),
 	linearInstallations: many(linearInstallations),
 	agentSecrets: many(agentSecrets),
 	node: one(nodes, {
@@ -299,6 +301,17 @@ export const projectLinearConnectionsRelations = relations(projectLinearConnecti
 	}),
 	project: one(projects, {
 		fields: [projectLinearConnections.projectId],
+		references: [projects.id]
+	}),
+}));
+
+export const projectKaneoConnectionsRelations = relations(projectKaneoConnections, ({one}) => ({
+	user: one(users, {
+		fields: [projectKaneoConnections.connectedByUserId],
+		references: [users.id]
+	}),
+	project: one(projects, {
+		fields: [projectKaneoConnections.projectId],
 		references: [projects.id]
 	}),
 }));

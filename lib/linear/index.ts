@@ -1,6 +1,7 @@
 import { and, asc, eq, isNotNull, or } from "drizzle-orm";
 import { db, tables } from "../db/index.ts";
 import type { ProjectLinearConnection } from "../db/schema.ts";
+import { OTHER_TRACKER_CONNECTED, otherTrackerConnected } from "../trackers/exclusive.ts";
 import { decrypt } from "../vault.ts";
 import { type LResult, listTeams, type Team } from "./client.ts";
 import { installationToken } from "./installation.ts";
@@ -77,12 +78,15 @@ export async function connect(
     disconnectedAt: null,
   };
   try {
-    const [row] = await db
-      .insert(projectLinearConnections)
-      .values(values)
-      .onConflictDoUpdate({ target: projectLinearConnections.projectId, set: values })
-      .returning();
-    return { ok: true, value: decode(row) };
+    return await db.transaction(async (tx) => {
+      if (await otherTrackerConnected(tx, projectId, "linear")) return { ok: false, error: OTHER_TRACKER_CONNECTED };
+      const [row] = await tx
+        .insert(projectLinearConnections)
+        .values(values)
+        .onConflictDoUpdate({ target: projectLinearConnections.projectId, set: values })
+        .returning();
+      return { ok: true, value: decode(row) };
+    });
   } catch (error) {
     return { ok: false, error: (error as Error).message };
   }

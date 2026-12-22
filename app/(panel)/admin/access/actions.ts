@@ -23,6 +23,7 @@ import {
 import { getRepository } from "@/lib/github/store.ts";
 import { queueBackfills, syncAll } from "@/lib/github/sync.ts";
 import { cancelJob } from "@/lib/jobs/index.ts";
+import { disconnect as disconnectKaneo } from "@/lib/kaneo/index.ts";
 import { disconnect as disconnectLinear } from "@/lib/linear/index.ts";
 import { addMembership, removeMembership } from "@/lib/memory/access.ts";
 import { uninstall as uninstallLinearApp } from "@/lib/linear/installation.ts";
@@ -182,6 +183,12 @@ export async function revokeLinear(id: string): Promise<Result> {
   if (!connection) return { ok: false, message: "Linear connection not found" };
   await disconnectLinear(connection.projectId);
   return done("Linear connection revoked");
+}
+
+export async function revokeKaneo(projectId: string): Promise<Result> {
+  await requireAdmin();
+  await disconnectKaneo(projectId);
+  return done("Kaneo connection revoked");
 }
 
 export async function uninstallLinear(id: string): Promise<Result> {

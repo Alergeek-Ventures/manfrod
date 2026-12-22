@@ -1,6 +1,7 @@
 import { defineTool, type ToolContext, type ToolLabelDefinition } from "eve/tools";
 import type { z } from "zod";
 import { toolCtx, type ToolCtx } from "../../lib/agent/context.ts";
+import { kaneoRefusal, refusedInKaneoReply } from "../../lib/kaneo/reply-guard.ts";
 import { blockedInRehearsal, simulated } from "../../lib/rehearsal/guard.ts";
 import { runWithSecrets } from "../../lib/secrets.ts";
 
@@ -21,6 +22,7 @@ export function defineManfrodTool<S extends z.ZodObject>(definition: {
     execute: (input: z.infer<S>, ctx) => {
       const context = toolCtx(ctx);
       if (blockedInRehearsal(context.kind, ctx.toolName)) return Promise.resolve(simulated(ctx.toolName, input));
+      if (refusedInKaneoReply(context.kind, ctx.toolName)) return Promise.resolve(kaneoRefusal(ctx.toolName));
       const use = {
         toolName: ctx.toolName,
         userId: context.userId,
