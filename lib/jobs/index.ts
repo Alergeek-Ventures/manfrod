@@ -6,7 +6,8 @@ import { EVENTS, sendEvent, type JobScheduledData } from "../inngest/client.ts";
 
 const { jobs } = tables;
 
-export type JobKind = "trigger" | "skill_trigger" | "firmowid_session_check" | "firmowid_morning_session_check" | "task_check";
+export type JobKind =
+  "trigger" | "skill_trigger" | "firmowid_session_check" | "firmowid_morning_session_check" | "task_check" | "av_session_check";
 
 export interface EnqueueOptions {
   scheduledAt?: Date;
@@ -33,6 +34,8 @@ export function jobLabel(kind: string, args: Record<string, unknown>, personName
       return `firmowid morning check${who}`;
     case "task_check":
       return `task: ${String(args.title ?? args.task_id)}`;
+    case "av_session_check":
+      return `AV Cloud session: ${String(args.title ?? args.watch_id)}${who}`;
     default:
       return `${kind}${who}`;
   }

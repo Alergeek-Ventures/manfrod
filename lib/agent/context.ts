@@ -17,6 +17,7 @@ export interface ToolCtx {
   capabilityRequestId: string | null;
   recurringReminderId: string | null;
   kaneoTicket: string | null;
+  avSessionLimit?: string | null;
 }
 
 type Attributes = Readonly<Record<string, string | readonly string[]>>;
@@ -67,6 +68,7 @@ export function toolCtxFromAuth(auth: AuthLike | null): ToolCtx {
     capabilityRequestId: str(attributes, "capabilityRequestId"),
     recurringReminderId: str(attributes, "recurringReminderId"),
     kaneoTicket: str(attributes, "kaneoTicket"),
+    avSessionLimit: str(attributes, "avSessionLimit"),
   };
 }
 

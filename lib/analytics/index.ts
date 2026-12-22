@@ -26,6 +26,7 @@ const INTENT_TOOLS = new Set([
   "edit-slack-canvas",
   "escalate-note",
   "find-meeting-time",
+  "follow-av-session",
   "leave-thread",
   "link-github",
   "link-notes",

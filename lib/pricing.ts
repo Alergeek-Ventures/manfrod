@@ -31,6 +31,16 @@ const PRICES: Record<string, ModelPrice> = {
     label: "GPT-5.6 Luna",
     free: false,
   },
+  "anthropic/claude-opus-5.6": {
+    input_per_mtok: 4,
+    output_per_mtok: 20,
+    cached_input_per_mtok: 0.2,
+    cache_write_per_mtok: 5,
+    cache_write_above_per_mtok: null,
+    cache_write_threshold: null,
+    label: "Claude Opus 5.6",
+    free: false,
+  },
   "anthropic/claude-opus-5.5": {
     input_per_mtok: 4,
     output_per_mtok: 20,
@@ -39,6 +49,16 @@ const PRICES: Record<string, ModelPrice> = {
     cache_write_above_per_mtok: null,
     cache_write_threshold: null,
     label: "Claude Opus 5.5",
+    free: false,
+  },
+  "anthropic/claude-sonnet-5.6": {
+    input_per_mtok: 2,
+    output_per_mtok: 10,
+    cached_input_per_mtok: 0.1,
+    cache_write_per_mtok: 2.5,
+    cache_write_above_per_mtok: null,
+    cache_write_threshold: null,
+    label: "Claude Sonnet 5.6",
     free: false,
   },
   "anthropic/claude-sonnet-5.5": {

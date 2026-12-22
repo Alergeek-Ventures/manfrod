@@ -509,6 +509,38 @@ export const kaneoEvents = pgTable("kaneo_events", {
 	index().using("btree", table.taskId.asc().nullsLast().op("text_ops")).where(sql`(status = 'received'::text)`),
 ]);
 
+export const avSessionWatches = pgTable("av_session_watches", {
+	id: uuid().defaultRandom().primaryKey().notNull(),
+	userId: uuid("user_id").notNull(),
+	sessionId: text("session_id").notNull(),
+	title: text(),
+	channelId: text("channel_id").notNull(),
+	threadTs: text("thread_ts"),
+	runId: text("run_id"),
+	mode: text().notNull(),
+	goal: text().notNull(),
+	status: text().default('active').notNull(),
+	outcome: text(),
+	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
+	seenIdleAt: bigint("seen_idle_at", { mode: "number" }).default(0).notNull(),
+	sessionStatus: text("session_status"),
+	stallReported: boolean("stall_reported").default(false).notNull(),
+	errors: integer().default(0).notNull(),
+	checks: integer().default(0).notNull(),
+	movedAt: timestamp("moved_at", { mode: 'date' }).default(sql`timezone('UTC'::text, now())`).notNull(),
+	activeAt: timestamp("active_at", { mode: 'date' }).default(sql`timezone('UTC'::text, now())`).notNull(),
+	nextCheckAt: timestamp("next_check_at", { mode: 'date' }).notNull(),
+	expiresAt: timestamp("expires_at", { mode: 'date' }).notNull(),
+	limitAt: timestamp("limit_at", { mode: 'date' }).notNull(),
+	insertedAt: timestamp("inserted_at", { mode: 'date' }).default(sql`timezone('UTC'::text, now())`).notNull(),
+	closedAt: timestamp("closed_at", { mode: 'date' }),
+}, (table) => [
+	index().using("btree", table.nextCheckAt.asc().nullsLast().op("timestamp_ops")).where(sql`(status = 'active'::text)`),
+	index().using("btree", table.sessionId.asc().nullsLast().op("text_ops")),
+	check("av_session_watches_mode", sql`mode = ANY (ARRAY['once'::text, 'until_done'::text])`),
+	check("av_session_watches_status", sql`status = ANY (ARRAY['active'::text, 'closed'::text])`),
+]);
+
 export const linearInstallations = pgTable("linear_installations", {
 	id: uuid().defaultRandom().primaryKey().notNull(),
 	organizationId: text("organization_id").notNull(),

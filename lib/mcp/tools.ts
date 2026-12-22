@@ -95,16 +95,29 @@ export async function listUserMcpTools(userId: string, audience: ChannelAudience
   return entries;
 }
 
-export async function callUserMcpTool(userId: string, providerId: string, remoteName: string, args: unknown): Promise<string> {
+export type McpCallOutcome = { ok: true; text: string } | { ok: false; reason: "access" | "tool" | "transport"; text: string };
+
+export async function callUserMcp(userId: string, providerId: string, remoteName: string, args: unknown): Promise<McpCallOutcome> {
   const provider = await getProviderForUser(userId, providerId);
-  if (!provider) return `MCP provider not found: ${providerId}`;
+  if (!provider) return { ok: false, reason: "access", text: `MCP provider not found: ${providerId}` };
   const connection = await getConnection(userId, providerId);
-  if (!connection) return `ERROR: ${provider.name} is not connected.`;
+  if (!connection) return { ok: false, reason: "access", text: `ERROR: ${provider.name} is not connected.` };
   const result = await withToken(provider, connection, (auth) => callTool(provider.mcpUrl, auth, remoteName, args ?? {}));
-  if (result.ok) return formatResult(result.value);
-  if (result.error === "token_rejected")
-    return `ERROR: ${provider.name} connection expired. The user needs to reconnect it at the web app.`;
-  if (result.error === "token_unavailable")
-    return `ERROR: ${provider.name} sign-in is temporarily unavailable. Try again in a few minutes.`;
-  return `${provider.name} MCP call failed: ${result.error}`;
+  if (result.ok) {
+    const text = formatResult(result.value);
+    return result.value.isError === true ? { ok: false, reason: "tool", text } : { ok: true, text };
+  }
+  if (result.error === "token_rejected") {
+    const text = `ERROR: ${provider.name} connection expired. The user needs to reconnect it at the web app.`;
+    return { ok: false, reason: "access", text };
+  }
+  if (result.error === "token_unavailable") {
+    const text = `ERROR: ${provider.name} sign-in is temporarily unavailable. Try again in a few minutes.`;
+    return { ok: false, reason: "access", text };
+  }
+  return { ok: false, reason: "transport", text: `${provider.name} MCP call failed: ${result.error}` };
+}
+
+export async function callUserMcpTool(userId: string, providerId: string, remoteName: string, args: unknown): Promise<string> {
+  return (await callUserMcp(userId, providerId, remoteName, args)).text;
 }
