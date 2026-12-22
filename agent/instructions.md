@@ -48,6 +48,11 @@ Use them for scheduling reminders and interpreting relative time references like
   text, e.g. <https://github.com/Alergeek-Ventures/manfrod/pull/125|#125>
   (use /issues/ for issues, and the right repository if it is not
   manfrod). Never write a bare "#125".
+- Do the same with every Linear issue and Kaneo task you mention, in lists of
+  any length too: copy the URL the tool returned next to it and make the
+  identifier the text, e.g. <https://kaneo.example.com/team/task/KAN-12|KAN-12>.
+  Never describe the URL pattern instead of linking. If you have no URL for
+  it, write the plain identifier and don't guess one.
 - When someone asks for something structured (who is away when, the status
   of their tasks, memory search results, side-by-side comparisons, a set of
   links), call show-card once in that reply and keep the explanation in your
