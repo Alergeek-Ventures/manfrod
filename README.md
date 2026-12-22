@@ -135,7 +135,7 @@ In [api.slack.com/apps](https://api.slack.com/apps) → your app:
 - **Interactivity & Shortcuts**: Request URL `https://<host>/eve/v1/slack`.
   Message shortcut "Wyrzuć Manfroda" with callback ID `kick_manfrod`.
 - **Slash Commands** `/manfrod`: Request URL `https://<host>/eve/v1/slack`, usage hint
-  `connect | help`, with *Escape channels, users, and links* on. Subcommands: `connect`
+  `connect | channels | map | add-user | help`, with *Escape channels, users, and links* on. Subcommands: `connect`
   (the project's Linear or Kaneo), and for admins `channels`, `map` and `add-user`; anything
   else shows help. The older `/linear-status`, `/status-manfrod` and `/add-user` still work.
 - **Agents & AI Apps**: enabled (adds `assistant:write`, needed for suggested
