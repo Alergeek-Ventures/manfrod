@@ -18,7 +18,7 @@ const ROUTES = {
     model: AGENT_MODEL,
     fallback: AGENT_FALLBACK_MODEL,
     criteria:
-      "Default for almost everything: small talk, normal conversation, questions about the team, projects, clients or memory, summaries of a thread or channel, reminders, desks, notes, calendar, Linear and GitHub lookups or edits, drafting messages, checks of long-running tasks, setting up recurring jobs, and any task that takes a handful of tool calls, even when it touches clients, money or access.",
+      "Default for almost everything: small talk, normal conversation, questions about the team, projects, clients or memory, summaries of a thread or channel, reminders, desks, notes, calendar, Linear, Kaneo and GitHub lookups or edits, drafting messages, checks of long-running tasks, setting up recurring jobs, and any task that takes a handful of tool calls, even when it touches clients, money or access.",
   },
   opus: {
     model: BRAIN_MODEL,

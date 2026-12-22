@@ -125,6 +125,7 @@ export async function handleSlashCommand(command: SlashCommand): Promise<void> {
       await post("chat.postMessage", { channel: command.channelId, text });
       return;
     }
+    case "/kaneo-status":
     case "/linear-status": {
       const mapping = await getActiveMapping(command.channelId);
       if (mapping?.project) {
@@ -133,7 +134,7 @@ export async function handleSlashCommand(command: SlashCommand): Promise<void> {
         await post("chat.postEphemeral", {
           channel: command.channelId,
           user: command.userId,
-          text: "`/linear-status` działa tylko na kanałach zmapowanych do projektu.",
+          text: `\`${command.command}\` działa tylko na kanałach zmapowanych do projektu.`,
         });
       }
       return;

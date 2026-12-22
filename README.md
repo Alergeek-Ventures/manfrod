@@ -82,6 +82,17 @@ chosen team. Installing also switches existing API-key connections whose team
 the app can see over to the app. *Admin → Access → Linear* lists every
 installed workspace.
 
+## 📋 Kaneo
+
+A project uses either Linear or Kaneo, never both. Set `KANEO_API_KEY` to an API
+key of a bot account that belongs to the workspaces Manfrod should reach
+(`KANEO_URL` defaults to `https://kaneo.alergeek.cloud`). The `/linear-status`
+card then also offers Kaneo, and `/kaneo-status` opens the same card. A person can
+connect only a Kaneo project they can access themselves, matched by e-mail. Tasks
+and comments are written as the bot and say who asked for them. Kaneo allows 100
+requests a minute per key and keeps no "updated at" on tasks, so the weekly
+summary and evening hours read the history of the last 10 tasks in each column.
+
 ## 📧 Gmail
 
 Gmail is an optional built-in MCP integration (Google's Gmail MCP server,
@@ -113,7 +124,7 @@ In [api.slack.com/apps](https://api.slack.com/apps) → your app:
   `assistant_thread_started`, `app_home_opened`, `app_context_changed`.
 - **Interactivity & Shortcuts**: Request URL `https://<host>/eve/v1/slack`.
   Message shortcut "Wyrzuć Manfroda" with callback ID `kick_manfrod`.
-- **Slash Commands** `/status-manfrod`, `/add-user`, `/linear-status`: Request
+- **Slash Commands** `/status-manfrod`, `/add-user`, `/linear-status`, `/kaneo-status`: Request
   URL `https://<host>/eve/v1/slack`.
 - **Agents & AI Apps**: enabled (adds `assistant:write`, needed for suggested
   prompts, titles and streaming status).

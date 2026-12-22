@@ -84,6 +84,12 @@ export const config = {
   get linearClientSecret() {
     return env("LINEAR_CLIENT_SECRET");
   },
+  get kaneoUrl() {
+    return (env("KANEO_URL") ?? "https://kaneo.alergeek.cloud").replace(/\/$/, "");
+  },
+  get kaneoApiKey() {
+    return env("KANEO_API_KEY");
+  },
   get encryptionKey() {
     const key = env("ENCRYPTION_KEY") ?? env("LINEAR_ENCRYPTION_KEY");
     if (!key) throw new Error("ENCRYPTION_KEY is not set");

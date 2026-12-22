@@ -476,6 +476,22 @@ export const projectLinearConnections = pgTable("project_linear_connections", {
 	uniqueIndex().using("btree", table.projectId.asc().nullsLast().op("uuid_ops")),
 ]);
 
+export const projectKaneoConnections = pgTable("project_kaneo_connections", {
+	id: uuid().defaultRandom().primaryKey().notNull(),
+	projectId: uuid("project_id").notNull(),
+	workspaceId: text("workspace_id").notNull(),
+	workspaceSlug: text("workspace_slug").notNull(),
+	workspaceName: text("workspace_name").notNull(),
+	kaneoProjectId: text("kaneo_project_id").notNull(),
+	kaneoProjectSlug: text("kaneo_project_slug").notNull(),
+	kaneoProjectName: text("kaneo_project_name").notNull(),
+	connectedByUserId: uuid("connected_by_user_id"),
+	insertedAt: timestamp("inserted_at", { mode: 'date' }).default(sql`timezone('UTC'::text, now())`).notNull(),
+	updatedAt: timestamp("updated_at", { mode: 'date' }).default(sql`timezone('UTC'::text, now())`).notNull(),
+}, (table) => [
+	uniqueIndex().using("btree", table.projectId.asc().nullsLast().op("uuid_ops")),
+]);
+
 export const linearInstallations = pgTable("linear_installations", {
 	id: uuid().defaultRandom().primaryKey().notNull(),
 	organizationId: text("organization_id").notNull(),

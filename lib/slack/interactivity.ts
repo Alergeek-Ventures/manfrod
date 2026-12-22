@@ -1,3 +1,10 @@
+import {
+  disconnectKaneo,
+  handleKaneoSubmission,
+  KANEO_CONNECT_CALLBACK_ID,
+  openKaneoModal,
+  selectedKaneoProject,
+} from "../kaneo/status.ts";
 import { disconnect } from "../linear/index.ts";
 import {
   CONNECT_CALLBACK_ID,
@@ -5,6 +12,8 @@ import {
   handleConnectSubmission,
   handleTeamPick,
   INSTALL_ACTION_ID,
+  KANEO_CONNECT_ACTION_ID,
+  KANEO_DISCONNECT_ACTION_ID,
   OPEN_LINEAR_ACTION_ID,
   openConnectModal,
   PICK_TEAM_ACTION_ID,
@@ -36,6 +45,8 @@ const log = logger("Slack.EventHandler");
 const OWNED_ACTIONS = new Set([
   "linear_connect",
   "linear_disconnect",
+  KANEO_CONNECT_ACTION_ID,
+  KANEO_DISCONNECT_ACTION_ID,
   INSTALL_ACTION_ID,
   OPEN_LINEAR_ACTION_ID,
   PICK_TEAM_ACTION_ID,
@@ -91,6 +102,12 @@ async function handleBlockActions(payload: Record<string, any>) {
       if (project) await refresh(payload.response_url, project);
       return;
     }
+    case KANEO_CONNECT_ACTION_ID:
+      await openKaneoModal(payload.trigger_id, payload.user?.id, action.value, payload.response_url ?? null);
+      return;
+    case KANEO_DISCONNECT_ACTION_ID:
+      await disconnectKaneo(action.value, payload.response_url ?? null);
+      return;
     case PICK_TEAM_ACTION_ID:
       await handleTeamPick(payload.user?.id, action.block_id ?? "", action.selected_option?.value ?? "", payload.response_url ?? null);
       return;
@@ -149,10 +166,11 @@ export function interceptInteractivity(headers: Headers, body: string): Intercep
   }
 
   const ownedSubmission = payload.type === "view_submission" && payload.view?.callback_id === CONNECT_CALLBACK_ID;
+  const kaneoSubmission = payload.type === "view_submission" && payload.view?.callback_id === KANEO_CONNECT_CALLBACK_ID;
   const secretSubmission = payload.type === "view_submission" && payload.view?.callback_id === SECRET_CALLBACK_ID;
   const planSubmission = payload.type === "view_submission" && PLAN_CALLBACK_IDS.has(payload.view?.callback_id);
   const ownedAction = payload.type === "block_actions" && isOwnedAction(payload.actions?.[0]?.action_id);
-  if (!ownedSubmission && !secretSubmission && !planSubmission && !ownedAction) return null;
+  if (!ownedSubmission && !kaneoSubmission && !secretSubmission && !planSubmission && !ownedAction) return null;
 
   if (!verifySlackSignature(headers, body))
     return { response: new Response("invalid signature", { status: 401 }), work: Promise.resolve() };
@@ -172,6 +190,8 @@ export function interceptInteractivity(headers: Headers, body: string): Intercep
     try {
       if (planSubmission) {
         await handlePlanSubmission(payload);
+      } else if (kaneoSubmission) {
+        await handleKaneoSubmission(payload.view.private_metadata, payload.user?.id, selectedKaneoProject(payload));
       } else if (ownedSubmission) {
         await handleConnectSubmission(payload.view.private_metadata, payload.user?.id, selectedTeam(payload));
       } else {

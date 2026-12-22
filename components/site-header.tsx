@@ -29,7 +29,7 @@ const ACCESS_TABS: Record<string, string> = {
   vacations: "Vacations",
   cron: "Cron skills",
   reminders: "Reminders",
-  linear: "Linear",
+  linear: "Linear & Kaneo",
   github: "GitHub",
   agent: "Agent",
 };

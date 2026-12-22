@@ -26,6 +26,7 @@ import {
   deleteMapping,
   deleteVacation,
   removeProjectMember,
+  revokeKaneo,
   revokeLinear,
   saveCron,
   saveVacation,
@@ -685,7 +686,7 @@ function RemindersTab({ data, run }: { data: AccessData; run: Run }) {
   );
 }
 
-function LinearTab({ data, run }: { data: AccessData; run: Run }) {
+function TrackersTab({ data, run }: { data: AccessData; run: Run }) {
   return (
     <>
       <Section
@@ -780,6 +781,44 @@ function LinearTab({ data, run }: { data: AccessData; run: Run }) {
           </TableBody>
         </Table>
       </Section>
+      <Section
+        title="Kaneo connections"
+        description="Projects tracked in Kaneo instead of Linear. Connect one with /linear-status in a project channel."
+        empty="No Kaneo connections yet."
+        isEmpty={data.kaneoConnections.length === 0}
+      >
+        <Table>
+          <TableHeader>
+            <TableRow>
+              <TableHead>Project</TableHead>
+              <TableHead>Workspace</TableHead>
+              <TableHead>Kaneo project</TableHead>
+              <TableHead>Connected</TableHead>
+              <TableHead />
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {data.kaneoConnections.map((connection) => (
+              <TableRow key={connection.id}>
+                <TableCell className="font-medium">{connection.project_slug}</TableCell>
+                <TableCell>{connection.workspace}</TableCell>
+                <TableCell>{connection.kaneo_project}</TableCell>
+                <TableCell className="text-muted-foreground">{formatStamp(connection.inserted_at)}</TableCell>
+                <TableCell>
+                  <div className="flex justify-end">
+                    <ConfirmAction
+                      label="Revoke"
+                      title="Revoke this Kaneo connection?"
+                      confirmLabel="Revoke"
+                      onConfirm={() => run(() => revokeKaneo(connection.project_id))}
+                    />
+                  </div>
+                </TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      </Section>
     </>
   );
 }
@@ -829,7 +868,7 @@ export function AccessClient({
       {tab === "vacations" && <VacationsTab data={data} run={run} pending={pending} />}
       {tab === "cron" && <CronTab data={data} run={run} />}
       {tab === "reminders" && <RemindersTab data={data} run={run} />}
-      {tab === "linear" && <LinearTab data={data} run={run} />}
+      {tab === "linear" && <TrackersTab data={data} run={run} />}
       {tab === "github" && github && <GithubTab data={github} run={run} pending={pending} />}
     </div>
   );

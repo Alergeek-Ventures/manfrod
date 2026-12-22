@@ -9,10 +9,10 @@ import { listRepositoryLinks } from "../github/projects.ts";
 import { listCommits, listRepositories, type StoredCommit } from "../github/store.ts";
 import { listPublicHolidays, type CalendarEvent } from "../google.ts";
 import { listOfficeAccessLog, type AccessEntry } from "../kalafiornia.ts";
-import { teamActivity } from "../linear/calls.ts";
 import { logger } from "../log.ts";
 import { callTool } from "../mcp/client.ts";
 import { addDays, dateIsoInZone, formatLocal, localToday, weekdayName, zonedToUtc } from "../time.ts";
+import { trackerActivity } from "../trackers/activity.ts";
 import { run } from "./compose.ts";
 import { firmowidAccess, isAbsent, meetings, nudgeablePeople, SlackWorkspace, type SlackThread } from "./signals.ts";
 import { handled, isEnabled, recordDelivery } from "./store.ts";
@@ -110,8 +110,8 @@ async function firmowidProjects(mcpUrl: string, token: string): Promise<string[]
   return extractRecords(result.value).flatMap((project) => (typeof project.name === "string" ? [project.name] : []));
 }
 
-class LinearDay {
-  private activity = new Map<string, ReturnType<typeof teamActivity>>();
+class TrackerDay {
+  private activity = new Map<string, ReturnType<typeof trackerActivity>>();
 
   constructor(private readonly since: Date) {}
 
@@ -123,7 +123,7 @@ class LinearDay {
       .where(and(eq(projectMemberships.userId, person.id), isNull(projectMemberships.removedAt)));
     const lines: string[] = [];
     for (const { projectId, project } of memberships) {
-      if (!this.activity.has(projectId)) this.activity.set(projectId, teamActivity(projectId, this.since));
+      if (!this.activity.has(projectId)) this.activity.set(projectId, trackerActivity(projectId, this.since));
       const activity = await this.activity.get(projectId)!;
       for (const issue of activity?.issues ?? []) {
         if (sameName(issue.assignee?.name, person.name)) {
@@ -217,7 +217,7 @@ export async function runEveningHours(today = localToday()): Promise<number> {
   if (await isPublicHoliday(today)) return 0;
   const dayStart = zonedToUtc(today, "00:00");
   const workspace = new SlackWorkspace(String(Math.floor((Date.now() - SLACK_LOOKBACK_HOURS * 3_600_000) / 1000)));
-  const linear = new LinearDay(dayStart);
+  const trackers = new TrackerDay(dayStart);
   const office = await listOfficeAccessLog({ since: dayStart });
   const officeEntries = office.ok ? office.value : [];
   const channels = await channelProjects();
@@ -243,7 +243,7 @@ export async function runEveningHours(today = localToday()): Promise<number> {
       const entered = firstEntry(person, officeEntries);
       const calendar = (await meetings(person.id, today, addDays(today, 1))) ?? [];
       const slack = slackActivity(person.slackId, await workspace.all(), dayStart);
-      const issues = await linear.issuesFor(person);
+      const issues = await trackers.issuesFor(person);
       const commits = await commitsBetween(person, dayStart, zonedToUtc(addDays(today, 1), "00:00"));
       if (!hasActivity({ entered, calendar, slack, issues, commits })) {
         await recordDelivery(person.id, "hours", today, false, "No activity today.");
@@ -268,7 +268,7 @@ export async function runEveningHours(today = localToday()): Promise<number> {
               )
               .join("\n")}`
           : "",
-        issues.length > 0 ? `Linear issues assigned to them and updated today:\n${issues.join("\n")}` : "",
+        issues.length > 0 ? `Linear or Kaneo issues assigned to them and updated today:\n${issues.join("\n")}` : "",
         commits.length > 0 ? `Their GitHub commits today (author time, all branches):\n${describeCommits(commits, repositories)}` : "",
       ]
         .filter(Boolean)

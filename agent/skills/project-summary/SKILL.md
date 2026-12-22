@@ -59,7 +59,9 @@ this conversation, the project has a connected Linear team — pull recent/open
 issues too and fold them into the summary alongside the notes (e.g. under
 their own short "Linear" line or merged into the relevant time tier). If
 those tools aren't offered, the project has no Linear connection — don't
-mention Linear at all, just summarize from notes as usual.
+mention Linear at all, just summarize from notes as usual. A project uses
+either Linear or Kaneo: do the same with `kaneo-list-tasks` when that is the
+one offered, under a "Kaneo" line.
 
 If `read-slack-canvas` is available in this conversation, also check the
 project's channel for a pinned canvas: call it with the channel (use

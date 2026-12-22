@@ -14,6 +14,8 @@ import {
   searchIssues,
   updateIssue,
 } from "../../lib/linear/calls.ts";
+import { channelKaneoScope, KANEO_TOOL_ACCESS, KANEO_TOOL_NAMES, type KaneoToolName } from "../../lib/kaneo/scope.ts";
+import { KANEO_TOOLS, kaneoDescription, kaneoInputSchema, kaneoProjectForPerson } from "../lib/kaneo.ts";
 import { linearProjectForPerson, linearRequester } from "../lib/linear.ts";
 import { toolCtx } from "../../lib/agent/context.ts";
 import { runGuarded } from "../../lib/rehearsal/guard.ts";
@@ -124,14 +126,14 @@ function linearInputSchema(name: LinearToolName, dm: boolean) {
   return dm ? z.object({ channel: projectChannel, ...fields }) : z.object(fields);
 }
 
-interface LinearCall {
+interface TrackerCall {
   kind: string;
   userId: string;
   sessionKey: string | null;
   projectId: string | null;
 }
 
-function runLinearTool(name: LinearToolName, input: LinearInput, { kind, userId, sessionKey, projectId }: LinearCall) {
+function runLinearTool(name: LinearToolName, input: LinearInput, { kind, userId, sessionKey, projectId }: TrackerCall) {
   const spec = LINEAR_TOOLS[name];
   const use = { toolName: name, userId, sessionKey, ...(LINEAR_TOOL_ACCESS[name].write ? { keepPlaceholders: true } : {}) };
   return runGuarded(kind, use, input, async (resolved) => {
@@ -156,6 +158,28 @@ function linearTools(
       description: linearDescription(name, dm, mode),
       inputSchema: linearInputSchema(name, dm),
       execute: (input: LinearInput) => runLinearTool(name, input, { kind, userId, sessionKey, projectId }),
+    });
+  }
+  return tools;
+}
+
+function runKaneoTool(name: KaneoToolName, input: Record<string, any>, { kind, userId, sessionKey, projectId }: TrackerCall) {
+  const use = { toolName: name, userId, sessionKey, ...(KANEO_TOOL_ACCESS[name].write ? { keepPlaceholders: true } : {}) };
+  return runGuarded(kind, use, input, async (resolved) => {
+    if (projectId) return KANEO_TOOLS[name].run(projectId, resolved, userId);
+    const found = await kaneoProjectForPerson(resolved.channel ?? "", userId);
+    return found.ok ? KANEO_TOOLS[name].run(found.projectId, resolved, userId) : found.message;
+  });
+}
+
+function kaneoTools(projectId: string | null, kind: string, userId: string, sessionKey: string | null) {
+  const dm = projectId === null;
+  const tools: Record<string, any> = {};
+  for (const name of KANEO_TOOL_NAMES) {
+    tools[name] = defineTool({
+      description: kaneoDescription(name, dm),
+      inputSchema: kaneoInputSchema(name, dm),
+      execute: (input: Record<string, any>) => runKaneoTool(name, input, { kind, userId, sessionKey, projectId }),
     });
   }
   return tools;
@@ -194,7 +218,13 @@ export default defineDynamic({
         return linearTools(names, null, null, kind, userId, sessionKey);
       });
 
-      const entries = { ...mcp, ...linear };
+      const kaneo = await dynamicToolSet("Kaneo", async () => {
+        const scope = await channelKaneoScope(msgCtx.channel);
+        if (!scope || scope.kind === "none") return {};
+        return kaneoTools(scope.kind === "project" ? scope.projectId : null, kind, userId, sessionKey);
+      });
+
+      const entries = { ...mcp, ...linear, ...kaneo };
       return Object.keys(entries).length > 0 ? entries : null;
     },
   },

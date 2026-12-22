@@ -70,7 +70,7 @@ const ADMIN_GROUPS: NavGroup[] = [
       { title: "Vacations", url: "/admin/access/vacations", icon: <PalmtreeIcon /> },
       { title: "Cron skills", url: "/admin/access/cron", icon: <CalendarClockIcon /> },
       { title: "Reminders", url: "/admin/access/reminders", icon: <ClockIcon /> },
-      { title: "Linear", url: "/admin/access/linear", icon: <SquareKanbanIcon /> },
+      { title: "Linear & Kaneo", url: "/admin/access/linear", icon: <SquareKanbanIcon /> },
       { title: "GitHub", url: "/admin/access/github", icon: <GitBranchIcon /> },
       { title: "Agent", url: "/admin/access/agent", icon: <LanguagesIcon /> },
     ],
