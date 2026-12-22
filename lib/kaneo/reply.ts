@@ -21,8 +21,8 @@ type Notice = Exclude<Refusal, "no_actor"> | "failed";
 
 const NOTICES: Record<Notice, { pl: string; en: string }> = {
   unlinked: {
-    pl: "ten projekt nie jest podłączony do Manfroda, więc nie mogę tu pomóc. Wpisz `/linear-status` na kanale projektu na Slacku i wybierz „Połącz z Kaneo”.",
-    en: "this project is not connected to Manfrod, so I can't help here. Type `/linear-status` in the project's Slack channel and choose “Połącz z Kaneo”.",
+    pl: "ten projekt nie jest podłączony do Manfroda, więc nie mogę tu pomóc. Wpisz `/manfrod connect` na kanale projektu na Slacku i wybierz „Połącz z Kaneo”.",
+    en: "this project is not connected to Manfrod, so I can't help here. Type `/manfrod connect` in the project's Slack channel and choose “Połącz z Kaneo”.",
   },
   unknown_person: {
     pl: "nie wiem, kim jesteś na Slacku, więc nie mogę tu nic zrobić. Napisz do mnie raz w wiadomości prywatnej na Slacku i sprawdź, czy masz tam ten sam e-mail co w Kaneo.",

@@ -76,7 +76,7 @@ Create the app in Linear under *Settings → API → OAuth applications* with th
 redirect URI `https://<host>/linear/callback`, make it public so other
 workspaces can install it, and set `LINEAR_CLIENT_ID` and `LINEAR_CLIENT_SECRET`.
 
-Each project connects its own workspace: `/linear-status` in a project channel
+Each project connects its own workspace: `/manfrod connect` in a project channel
 gives a signed install link, and after consent the project is linked to the
 chosen team. Installing also switches existing API-key connections whose team
 the app can see over to the app. *Admin → Access → Linear* lists every
@@ -90,9 +90,8 @@ make it public so other workspaces can install it, and set `KANEO_API_KEY` (the 
 key) and `KANEO_WEBHOOK_SECRET` (its signing secret). `KANEO_URL` defaults to
 `https://kaneo.alergeek.cloud`.
 
-Each project connects its own Kaneo project: `/linear-status` in a project channel
-(`/kaneo-status` opens the same card) offers the projects of the workspaces that
-installed the app. A project uses either Linear or Kaneo, never both, and a person can
+Each project connects its own Kaneo project: `/manfrod connect` in a project channel
+offers the projects of the workspaces that installed the app. A project uses either Linear or Kaneo, never both, and a person can
 connect only a Kaneo project they can access themselves, matched by e-mail.
 
 Manfrod answers in the task when someone mentions it, assigns it a task or comments
@@ -135,8 +134,10 @@ In [api.slack.com/apps](https://api.slack.com/apps) → your app:
   `assistant_thread_started`, `app_home_opened`, `app_context_changed`.
 - **Interactivity & Shortcuts**: Request URL `https://<host>/eve/v1/slack`.
   Message shortcut "Wyrzuć Manfroda" with callback ID `kick_manfrod`.
-- **Slash Commands** `/status-manfrod`, `/add-user`, `/linear-status`, `/kaneo-status`: Request
-  URL `https://<host>/eve/v1/slack`.
+- **Slash Commands** `/manfrod`: Request URL `https://<host>/eve/v1/slack`, usage hint
+  `connect | help`, with *Escape channels, users, and links* on. Subcommands: `connect`
+  (the project's Linear or Kaneo), and for admins `channels`, `map` and `add-user`; anything
+  else shows help. The older `/linear-status`, `/status-manfrod` and `/add-user` still work.
 - **Agents & AI Apps**: enabled (adds `assistant:write`, needed for suggested
   prompts, titles and streaming status).
 - **Basic Information → Signing Secret** goes into `SLACK_SIGNING_SECRET`.

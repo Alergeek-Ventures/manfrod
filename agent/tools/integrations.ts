@@ -51,10 +51,10 @@ const updateIssueFields = { identifier: identifierField, title: z.string().optio
 const commentIssueFields = { identifier: identifierField, body: z.string().describe("Markdown comment body") };
 
 const READ_ONLY_KEY_NOTE =
-  "This project's Linear is connected with a read-only API key, so creating, updating and commenting don't work yet. Someone in the project has to run /linear-status in the project's channel and connect the Linear app; writing works right after that.";
+  "This project's Linear is connected with a read-only API key, so creating, updating and commenting don't work yet. Someone in the project has to run /manfrod connect in the project's channel and connect the Linear app; writing works right after that.";
 const DM_READ_NOTE = "In a direct message, name the project's channel.";
 const DM_WRITE_NOTE =
-  "Name the project's channel. Works when that project's Linear is connected through the Linear app; with a read-only API key it returns the setup step (/linear-status) instead.";
+  "Name the project's channel. Works when that project's Linear is connected through the Linear app; with a read-only API key it returns the setup step (/manfrod connect) instead.";
 
 type LinearInput = Record<string, any>;
 

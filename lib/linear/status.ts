@@ -176,11 +176,11 @@ function resultText(project: Project | null, result: LResult<LinearConnection>):
   if (result.ok)
     return `🟢 Linear połączony z projektem \`${project?.slug ?? "?"}\` — zespół *${result.value.linearTeamName ?? result.value.linearTeamId}*.`;
   if (result.error === "not_installed" || result.error === "expired")
-    return "❌ Autoryzacja aplikacji Manfrod w Linearze wygasła — uruchom `/linear-status` i połącz ponownie.";
+    return "❌ Autoryzacja aplikacji Manfrod w Linearze wygasła — uruchom `/manfrod connect` i połącz ponownie.";
   if (result.error === OTHER_TRACKER_CONNECTED)
-    return "❌ Ten projekt ma podpięte Kaneo. Odłącz je przez `/linear-status`, zanim połączysz Lineara.";
+    return "❌ Ten projekt ma podpięte Kaneo. Odłącz je przez `/manfrod connect`, zanim połączysz Lineara.";
   log.error(`Linear.Status: connect failed: ${result.error}`);
-  return "❌ Nie udało się zapisać połączenia z Linear — uruchom `/linear-status` i spróbuj ponownie.";
+  return "❌ Nie udało się zapisać połączenia z Linear — uruchom `/manfrod connect` i spróbuj ponownie.";
 }
 
 async function connectAs(slackUserId: string, projectId: string, installationId: string, teamId: string) {

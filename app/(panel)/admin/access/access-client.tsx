@@ -691,7 +691,7 @@ function TrackersTab({ data, run }: { data: AccessData; run: Run }) {
     <>
       <Section
         title="Linear workspaces"
-        description="Workspaces where the Manfrod app is installed. Projects install it themselves with /linear-status in their channel."
+        description="Workspaces where the Manfrod app is installed. Projects install it themselves with /manfrod connect in their channel."
         empty="The Manfrod app isn't installed in any Linear workspace yet."
         isEmpty={data.linearInstallations.length === 0}
       >
@@ -733,7 +733,7 @@ function TrackersTab({ data, run }: { data: AccessData; run: Run }) {
       </Section>
       <Section
         title="Linear connections"
-        description="Per-project Linear teams. Connect one with /linear-status in a project channel."
+        description="Per-project Linear teams. Connect one with /manfrod connect in a project channel."
         empty="No Linear connections yet."
         isEmpty={data.linearConnections.length === 0}
       >
@@ -783,7 +783,7 @@ function TrackersTab({ data, run }: { data: AccessData; run: Run }) {
       </Section>
       <Section
         title="Kaneo connections"
-        description="Projects tracked in Kaneo instead of Linear. Connect one with /linear-status in a project channel."
+        description="Projects tracked in Kaneo instead of Linear. Connect one with /manfrod connect in a project channel."
         empty="No Kaneo connections yet."
         isEmpty={data.kaneoConnections.length === 0}
       >

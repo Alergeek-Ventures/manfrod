@@ -275,7 +275,7 @@ describe.skipIf(!enabled)("Manfrod as a Kaneo app", () => {
     });
 
     it.each([
-      ["a project that is not connected", { project: { id: "other", name: "Other", slug: "OTH" } }, "unlinked", "/linear-status"],
+      ["a project that is not connected", { project: { id: "other", name: "Other", slug: "OTH" } }, "unlinked", "/manfrod connect"],
       ["a person unknown on Slack", { actor: { id: "m9", name: "Stranger", isApp: false } }, "unknown_person", "Slack"],
     ])("explains and does nothing for %s", async (_name, over, outcome, text) => {
       await send(delivery(over));

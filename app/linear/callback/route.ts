@@ -16,7 +16,7 @@ export async function GET(request: Request) {
 
   if (url.searchParams.get("error")) return linearPage("Autoryzacja w Linearze została anulowana.", 400);
   if (!session || !intent || url.searchParams.get("state") !== session.state) {
-    return linearPage("Nieprawidłowa sesja OAuth. Uruchom /linear-status w Slacku i spróbuj jeszcze raz.", 400);
+    return linearPage("Nieprawidłowa sesja OAuth. Uruchom /manfrod connect w Slacku i spróbuj jeszcze raz.", 400);
   }
 
   const tokens = await exchangeCode(url.searchParams.get("code") ?? "");

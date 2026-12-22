@@ -84,14 +84,14 @@ describe("Linear tools in a project channel", () => {
     expect(mocks.createIssue).toHaveBeenCalledWith("Bearer token", expect.objectContaining({ teamId: "team-1", title: "Fix login" }));
   });
 
-  it("with a read-only key still offer writes, which point to /linear-status", async () => {
+  it("with a read-only key still offer writes, which point to /manfrod connect", async () => {
     mocks.getConnection.mockResolvedValue(connected("key"));
     const tools = await toolsIn("C1");
-    expect(tools["linear-list-issues"].description).toContain("/linear-status");
-    for (const name of WRITE_TOOLS) expect(tools[name].description).toContain("/linear-status");
+    expect(tools["linear-list-issues"].description).toContain("/manfrod connect");
+    for (const name of WRITE_TOOLS) expect(tools[name].description).toContain("/manfrod connect");
     expect(await tools["linear-create-issue"].execute({ title: "Fix login" }, {})).toBe(READ_ONLY_KEY_RESULT);
     expect(await tools["linear-comment-issue"].execute({ identifier: "DP-1", body: "hi" }, {})).toBe(READ_ONLY_KEY_RESULT);
-    expect(READ_ONLY_KEY_RESULT).toContain("/linear-status");
+    expect(READ_ONLY_KEY_RESULT).toContain("/manfrod connect");
     expect(mocks.createIssue).not.toHaveBeenCalled();
     expect(mocks.createComment).not.toHaveBeenCalled();
   });
@@ -117,7 +117,7 @@ describe("Linear tools in a DM", () => {
     expect(mocks.getConnection).toHaveBeenCalledWith("p1");
   });
 
-  it("point to /linear-status when the project uses a read-only key", async () => {
+  it("point to /manfrod connect when the project uses a read-only key", async () => {
     mocks.getConnection.mockResolvedValue(connected("key"));
     const tools = await toolsIn("D1");
     expect(await tools["linear-create-issue"].execute({ channel: "#tenbps", title: "Fix login" }, {})).toBe(READ_ONLY_KEY_RESULT);
