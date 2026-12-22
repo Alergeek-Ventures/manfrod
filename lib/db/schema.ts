@@ -6,6 +6,7 @@ import {
   agentTasks,
   agentTaskUpdates,
   auditEvents,
+  avSessionWatches,
   capabilityRequests,
   channelMappings,
   channelNudges,
@@ -109,6 +110,7 @@ export type NudgeDelivery = typeof nudgeDeliveries.$inferSelect;
 export type NudgePreference = typeof nudgePreferences.$inferSelect;
 export type ChannelNudge = typeof channelNudges.$inferSelect;
 export type AgentTask = typeof agentTasks.$inferSelect;
+export type AvSessionWatch = typeof avSessionWatches.$inferSelect;
 export type AgentTaskUpdate = typeof agentTaskUpdates.$inferSelect;
 export type SentDm = typeof sentDms.$inferSelect;
 export type CapabilityRequest = typeof capabilityRequests.$inferSelect;

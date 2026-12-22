@@ -20,6 +20,7 @@ import { KANEO_TOOLS, kaneoDescription, kaneoInputSchema, kaneoProjectForPerson 
 import { linearProjectForPerson, linearRequester } from "../lib/linear.ts";
 import { toolCtx } from "../../lib/agent/context.ts";
 import { runGuarded } from "../../lib/rehearsal/guard.ts";
+import { startsWork, startWork, withoutWatchFields, withWatchFields } from "../lib/av-sessions.ts";
 import { dynamicToolSet } from "../lib/dynamic-tools.ts";
 
 const issueFields = {
@@ -195,7 +196,8 @@ function kaneoTools(projectId: string | null, kind: string, userId: string, sess
 export default defineDynamic({
   events: {
     "turn.started": async (_event, ctx) => {
-      const { userId, msgCtx, sessionKey, kind, kaneoTicket } = toolCtx(ctx);
+      const tool = toolCtx(ctx);
+      const { userId, msgCtx, sessionKey, kind, kaneoTicket } = tool;
 
       const mcp = await dynamicToolSet("MCP", async () => {
         const tools: Record<string, any> = {};
@@ -205,6 +207,17 @@ export default defineDynamic({
           const providerId = remote.providerId;
           const remoteName = remote.remoteName;
           const destinationHost = remote.host;
+          if (startsWork(providerId, remoteName)) {
+            tools[toolName] = defineTool({
+              deferred: true,
+              ...(withWatchFields(remote.description, remote.inputSchema) as { description: string; inputSchema: any }),
+              execute: (input: unknown, runtime) =>
+                runGuarded(kind, { toolName, userId, sessionKey, destinationHost }, withoutWatchFields(input), (resolved) =>
+                  startWork(remoteName, input, resolved, tool, runtime),
+                ),
+            });
+            continue;
+          }
           tools[toolName] = defineTool({
             deferred: true,
             description: remote.description,

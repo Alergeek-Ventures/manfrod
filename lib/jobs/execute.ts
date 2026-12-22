@@ -1,4 +1,5 @@
 import { getUser, systemUserId } from "../accounts.ts";
+import { runWatchCheck } from "../av-sessions/check.ts";
 import type { Job } from "../db/schema.ts";
 import { currentSession, hasActiveSession } from "../firmowid.ts";
 import { agentRuntime, type HandoffAuth } from "../inngest/runtime.ts";
@@ -33,6 +34,8 @@ export async function executeJob(job: Job): Promise<void> {
       return runFirmowidMorningCheck(args.user_id, args.date);
     case "task_check":
       return runTaskCheck(args.task_id);
+    case "av_session_check":
+      return runWatchCheck(args.watch_id, Number(args.check));
     default:
       throw new JobError(`unknown job kind ${job.kind}`);
   }

@@ -1,6 +1,7 @@
 import { NonRetriableError } from "inngest";
 import { config } from "../config.ts";
 import { runRecent } from "../analytics/rollup.ts";
+import { pruneWatches, reviveWatches } from "../av-sessions/index.ts";
 import { deleteLogsOlderThan, deleteOlderThan } from "../events/store.ts";
 import { executeJob, JobError } from "../jobs/execute.ts";
 import { completeJob, dispatchUndispatched, failJob, getJob, markExecuting, pruneJobs } from "../jobs/index.ts";
@@ -308,9 +309,10 @@ cronFunctions.add(githubSync);
 const maintenance = cronFunction("maintenance", "*/5 * * * *", async () => {
   const dispatched = await dispatchUndispatched();
   const rescheduled = await scheduleMissingChecks();
+  const revived = await reviveWatches();
   const stale = await staleKeys(120);
   for (const key of stale) await flush(key.channelId, key.threadTs);
-  return { dispatched, rescheduled, flushed: stale.length };
+  return { dispatched, rescheduled, revived, flushed: stale.length };
 });
 
 const cleanup = cronFunction("events-cleanup", "40 * * * *", async () => {
@@ -323,6 +325,7 @@ const cleanup = cronFunction("events-cleanup", "40 * * * *", async () => {
   await pruneProactivePosts();
   await prunePendingBindings();
   await pruneKaneoEvents(30);
+  await pruneWatches(30);
 });
 
 const allFunctions = [
