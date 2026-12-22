@@ -83,16 +83,16 @@ async function mappingStatus(): Promise<string> {
   return `*Manfrod — mapowania kanałów*\n\n${lines.join("\n")}\n\nZarządzaj przez \`/admin/access\` w panelu webowym.`;
 }
 
-async function statusCommand(command: SlashCommand): Promise<string> {
-  const parts = command.text.trim().split(/\s+/).filter(Boolean);
-  if (parts.length === 0) return mappingStatus();
-  if (parts[0] === "map" && parts[1] === "company" && parts.length === 2) return mapCompany(command);
-  if (parts[0] === "map" && parts.length === 2) return mapProject(command, parts[1], null);
-  if (parts[0] === "map" && parts.length === 3) return mapProject(command, parts[1], parts[2]);
-  return "Użycie: `/status-manfrod`, `/status-manfrod map company` albo `/status-manfrod map <project_slug> [client_id]`.";
+const MAP_USAGE = "Użycie: `/manfrod map company` albo `/manfrod map <project_slug> [client_id]`.";
+
+async function mapCommand(command: SlashCommand): Promise<string> {
+  const [target, clientId, ...rest] = command.text.split(/\s+/).filter(Boolean);
+  if (!target || rest.length > 0) return MAP_USAGE;
+  if (target === "company") return clientId ? MAP_USAGE : mapCompany(command);
+  return mapProject(command, target, clientId ?? null);
 }
 
-const ADD_USER_USAGE = "Użycie: `/add-user @osoba email@domena.pl`";
+const ADD_USER_USAGE = "Użycie: `/manfrod add-user @osoba email@domena.pl`";
 
 async function addUserCommand(command: SlashCommand): Promise<string> {
   const target = /<@([A-Z0-9]+)(?:\|[^>]*)?>/.exec(command.text)?.[1];
@@ -113,31 +113,60 @@ async function addUserCommand(command: SlashCommand): Promise<string> {
   }
 }
 
-export async function handleSlashCommand(command: SlashCommand): Promise<void> {
+const answerPrivately = (command: SlashCommand, text: string) =>
+  post("chat.postEphemeral", { channel: command.channelId, user: command.userId, text });
+
+async function connectCommand(command: SlashCommand): Promise<void> {
+  const mapping = await getActiveMapping(command.channelId);
+  if (mapping?.project) await postStatus(command.channelId, command.userId, mapping.project);
+  else await answerPrivately(command, "`/manfrod connect` działa tylko na kanałach zmapowanych do projektu.");
+}
+
+const ADMIN_COMMANDS: Record<string, { usage: string; description: string; run: (command: SlashCommand) => Promise<string> }> = {
+  channels: { usage: "channels", description: "pokaż, które kanały należą do których projektów", run: mappingStatus },
+  map: { usage: "map company | <project_slug> [client_id]", description: "przypisz ten kanał do firmy albo projektu", run: mapCommand },
+  "add-user": { usage: "add-user @osoba email@domena.pl", description: "dodaj osobę do bazy", run: addUserCommand },
+};
+
+function helpText(admin: boolean): string {
+  const everyone = ["• `/manfrod connect` — podłącz projekt tego kanału do Lineara albo Kaneo, zmień go lub odłącz"];
+  const admins = Object.values(ADMIN_COMMANDS).map(({ usage, description }) => `• \`/manfrod ${usage}\` — ${description}`);
+  return ["*Komendy Manfroda*", ...everyone, ...(admin ? ["", "*Dla adminów*", ...admins] : [])].join("\n");
+}
+
+function splitSubcommand(text: string): { name: string; rest: string } {
+  const [, name = "", rest = ""] = /^\s*(\S*)\s*([\s\S]*)$/.exec(text) ?? [];
+  return { name: name.toLowerCase(), rest: rest.trim() };
+}
+
+function subcommandOf(command: SlashCommand): { name: string; rest: string } | null {
   switch (command.command) {
-    case "/status-manfrod": {
-      const text = (await isSlackAdmin(command.userId)) ? await statusCommand(command) : "Tylko admin może używać `/status-manfrod`.";
-      await post("chat.postMessage", { channel: command.channelId, text });
-      return;
-    }
-    case "/add-user": {
-      const text = (await isSlackAdmin(command.userId)) ? await addUserCommand(command) : "Tylko admin może używać `/add-user`.";
-      await post("chat.postMessage", { channel: command.channelId, text });
-      return;
-    }
-    case "/kaneo-status":
-    case "/linear-status": {
-      const mapping = await getActiveMapping(command.channelId);
-      if (mapping?.project) {
-        await postStatus(command.channelId, command.userId, mapping.project);
-      } else {
-        await post("chat.postEphemeral", {
-          channel: command.channelId,
-          user: command.userId,
-          text: `\`${command.command}\` działa tylko na kanałach zmapowanych do projektu.`,
-        });
-      }
-      return;
-    }
+    case "/manfrod":
+      return splitSubcommand(command.text);
+    case "/linear-status":
+      return { name: "connect", rest: "" };
+    case "/add-user":
+      return { name: "add-user", rest: command.text };
+    case "/status-manfrod":
+      return command.text.trim() === "" ? { name: "channels", rest: "" } : splitSubcommand(command.text);
+    default:
+      return null;
   }
+}
+
+export async function handleSlashCommand(command: SlashCommand): Promise<void> {
+  const subcommand = subcommandOf(command);
+  if (!subcommand) return;
+  if (subcommand.name === "connect") return connectCommand(command);
+  const admin = await isSlackAdmin(command.userId);
+  if (!Object.hasOwn(ADMIN_COMMANDS, subcommand.name)) {
+    await answerPrivately(command, helpText(admin));
+    return;
+  }
+  if (!admin) {
+    await answerPrivately(command, `Tylko admin może używać \`/manfrod ${subcommand.name}\`.`);
+    return;
+  }
+  const text = await ADMIN_COMMANDS[subcommand.name].run({ ...command, text: subcommand.rest });
+  await post("chat.postMessage", { channel: command.channelId, text });
 }

@@ -25,6 +25,14 @@ export async function listConnections() {
   return rows.map((row) => ({ ...row.connection, project: row.project }));
 }
 
+export async function connectionsTo(kaneoProjectId: string): Promise<KaneoConnection[]> {
+  return db
+    .select()
+    .from(projectKaneoConnections)
+    .where(eq(projectKaneoConnections.kaneoProjectId, kaneoProjectId))
+    .orderBy(asc(projectKaneoConnections.insertedAt));
+}
+
 export const ticketId = (connection: Pick<KaneoConnection, "kaneoProjectSlug">, number: number | null | undefined) =>
   `${connection.kaneoProjectSlug}-${number ?? "?"}`;
 

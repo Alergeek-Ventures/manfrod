@@ -6,7 +6,7 @@ import { linearPage } from "../../../lib/linear/page.ts";
 
 export async function GET(request: Request) {
   const token = new URL(request.url).searchParams.get("intent");
-  if (!readIntent(token)) return linearPage("Link wygasł albo jest nieprawidłowy. Uruchom /linear-status w Slacku jeszcze raz.", 400);
+  if (!readIntent(token)) return linearPage("Link wygasł albo jest nieprawidłowy. Uruchom /manfrod connect w Slacku jeszcze raz.", 400);
   const state = randomBytes(24).toString("base64url");
   const url = authorizeUrl(state);
   if (!url) return linearPage("Integracja z Linearem nie jest skonfigurowana.", 500);

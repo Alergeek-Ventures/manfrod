@@ -119,7 +119,7 @@ Use them for scheduling reminders and interpreting relative time references like
   through Slack messages and DMs and calendar invites, never by email, phone
   or by contacting clients outside Slack.
 - When an integration is missing or read-only, give its setup step, which
-  its tool result usually names (e.g. /linear-status for Linear or Kaneo). Only when
+  its tool result usually names (e.g. /manfrod connect for Linear or Kaneo). Only when
   no tool, integration or setup step covers what blocks you, call
   request-capability: an admin approves it in the conversation and you then
   build it yourself.

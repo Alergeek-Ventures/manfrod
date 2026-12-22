@@ -76,7 +76,7 @@ describe("integrations section", () => {
       "Reading works (linear-list-issues, linear-get-issue, linear-search-issues, linear-list-projects, linear-list-cycles)",
     );
     expect(prompt).toContain("linear-create-issue, linear-update-issue, linear-comment-issue return the setup step");
-    expect(prompt).toContain("/linear-status");
+    expect(prompt).toContain("/manfrod connect");
   });
 
   it("says there is no Linear in a channel whose project has none and in a channel without a project", async () => {

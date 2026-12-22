@@ -17,6 +17,7 @@ export const EVENTS = {
   githubPushTruncated: "manfrod/github.push.truncated",
   welcomeRequested: "manfrod/welcome.requested",
   selfModifyPullChanged: "manfrod/self-modify.pull.changed",
+  kaneoEventReceived: "manfrod/kaneo.event.received",
 } as const;
 
 export interface JobScheduledData {
@@ -70,6 +71,10 @@ export type SelfModifyPullSource = "webhook" | "published" | "sweep";
 export interface SelfModifyPullChangedData {
   pullNumber: number;
   source: SelfModifyPullSource;
+}
+
+export interface KaneoEventReceivedData {
+  taskId: string;
 }
 
 export const ROOT_THREAD_KEY = "root";

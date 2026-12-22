@@ -36,7 +36,7 @@ function formatIssues(issues: any[]): string {
 
 function authError(error: string): string {
   if (error === "expired" || error === "not_installed")
-    return "Autoryzacja aplikacji Manfrod w Linearze wygasła albo została odinstalowana — trzeba połączyć projekt ponownie przez `/linear-status`.";
+    return "Autoryzacja aplikacji Manfrod w Linearze wygasła albo została odinstalowana — trzeba połączyć projekt ponownie przez `/manfrod connect`.";
   return `Nie udało się uwierzytelnić w Linear: ${error}`;
 }
 
@@ -52,7 +52,7 @@ async function withConnection(
 }
 
 export const READ_ONLY_KEY_RESULT =
-  "Nothing written: this project's Linear is connected with a read-only API key. Someone in the project has to run `/linear-status` in the project's Slack channel and connect the Linear app; writing works right after that, no new tool is needed. Tell the person exactly this.";
+  "Nothing written: this project's Linear is connected with a read-only API key. Someone in the project has to run `/manfrod connect` in the project's Slack channel and connect the Linear app; writing works right after that, no new tool is needed. Tell the person exactly this.";
 
 function withAppConnection(projectId: string, run: (auth: string, teamId: string) => Promise<string>): Promise<string> {
   return withConnection(projectId, (auth, teamId, connection) =>

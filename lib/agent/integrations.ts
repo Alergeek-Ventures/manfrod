@@ -30,13 +30,13 @@ function linearLine(scope: LinearScope): string {
   }
   if (scope.kind === "none") {
     const why = scope.projectName ? `project ${scope.projectName} has no Linear connected` : "this channel belongs to no project";
-    return `- Linear: ${why}, so there are no linear-* tools here; someone in the project can connect it with /linear-status in its channel.`;
+    return `- Linear: ${why}, so there are no linear-* tools here; someone in the project can connect it with /manfrod connect in its channel.`;
   }
   const team = scope.teamName ? ` (Linear team ${scope.teamName})` : "";
   const project = `${scope.projectName ? `project ${scope.projectName}` : "this channel's project"}${team}`;
   if (scope.mode === "app")
     return `- Linear: ${project} is connected through the Linear app, so you can read and write: ${names.join(", ")}.`;
-  return `- Linear: ${project} is connected with a read-only API key. Reading works (${reads}); ${writes} return the setup step until someone in the project runs /linear-status here and connects the Linear app.`;
+  return `- Linear: ${project} is connected with a read-only API key. Reading works (${reads}); ${writes} return the setup step until someone in the project runs /manfrod connect here and connects the Linear app.`;
 }
 
 function trackerLines(linear: LinearScope | null, kaneo: KaneoScope | null | undefined): string[] {
@@ -53,7 +53,7 @@ function trackerLines(linear: LinearScope | null, kaneo: KaneoScope | null | und
       `- Kaneo: works for any project connected to Kaneo whose channel this person is a member of; pass that channel as \`channel\` to ${names}. A project uses either Linear or Kaneo: if one says the project isn't connected, try the other.`,
     );
   if (kaneo?.kind === "none" && linear?.kind === "none" && linear.projectName)
-    lines.push("- Kaneo: not connected here either; the same /linear-status card connects it. A project uses either Linear or Kaneo.");
+    lines.push("- Kaneo: not connected here either; the same /manfrod connect card connects it. A project uses either Linear or Kaneo.");
   return lines;
 }
 

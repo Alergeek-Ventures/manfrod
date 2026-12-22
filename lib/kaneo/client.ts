@@ -66,9 +66,20 @@ export interface KaneoActivity {
 }
 
 export interface KaneoComment {
+  id: string;
+  userId: string;
   content: string;
   createdAt: string;
   user: { name: string } | null;
+}
+
+export interface KaneoNotification {
+  id: string;
+  type: string;
+  resourceId: string | null;
+  resourceType: string | null;
+  eventData: unknown;
+  createdAt: string;
 }
 
 export interface KaneoSearchHit {
@@ -120,6 +131,10 @@ async function request<T>(method: string, path: string, options: RequestOptions 
 
 const id = encodeURIComponent;
 
+export const whoAmI = () => request<{ id: string; name: string }>("GET", "/user/me");
+
+export const listNotifications = () => request<KaneoNotification[]>("GET", "/notification");
+
 export const listWorkspaces = () => request<KaneoWorkspace[]>("GET", "/workspace");
 
 export const listProjects = (workspaceId: string) => request<KaneoProject[]>("GET", "/project", { query: { workspaceId } });
@@ -138,6 +153,12 @@ export const addLabel = (labelId: string, taskId: string) => request<unknown>("P
 
 export async function getTask(ticketId: string, projectId: string): Promise<KResult<KaneoTask | null>> {
   const result = await request<KaneoTask>("GET", `/task/by-ticket-id/${id(ticketId)}`, { query: { projectId } });
+  if (!result.ok) return result.status === 404 ? { ok: true, value: null } : result;
+  return { ok: true, value: result.value.projectId === projectId ? result.value : null };
+}
+
+export async function getTaskById(taskId: string, projectId: string): Promise<KResult<KaneoTask | null>> {
+  const result = await request<KaneoTask>("GET", `/task/${id(taskId)}`);
   if (!result.ok) return result.status === 404 ? { ok: true, value: null } : result;
   return { ok: true, value: result.value.projectId === projectId ? result.value : null };
 }

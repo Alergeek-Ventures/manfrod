@@ -33,6 +33,7 @@ const ctx = (channel: string, threadTs: string | null): ToolCtx => ({
   taskId: null,
   capabilityRequestId: null,
   recurringReminderId: null,
+  kaneoTicket: null,
 });
 
 const divider = { type: "divider" };

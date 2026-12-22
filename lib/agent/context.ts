@@ -16,6 +16,7 @@ export interface ToolCtx {
   taskId: string | null;
   capabilityRequestId: string | null;
   recurringReminderId: string | null;
+  kaneoTicket: string | null;
 }
 
 type Attributes = Readonly<Record<string, string | readonly string[]>>;
@@ -65,6 +66,7 @@ export function toolCtxFromAuth(auth: AuthLike | null): ToolCtx {
     taskId: str(attributes, "taskId"),
     capabilityRequestId: str(attributes, "capabilityRequestId"),
     recurringReminderId: str(attributes, "recurringReminderId"),
+    kaneoTicket: str(attributes, "kaneoTicket"),
   };
 }
 

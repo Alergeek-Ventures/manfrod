@@ -76,7 +76,7 @@ Create the app in Linear under *Settings → API → OAuth applications* with th
 redirect URI `https://<host>/linear/callback`, make it public so other
 workspaces can install it, and set `LINEAR_CLIENT_ID` and `LINEAR_CLIENT_SECRET`.
 
-Each project connects its own workspace: `/linear-status` in a project channel
+Each project connects its own workspace: `/manfrod connect` in a project channel
 gives a signed install link, and after consent the project is linked to the
 chosen team. Installing also switches existing API-key connections whose team
 the app can see over to the app. *Admin → Access → Linear* lists every
@@ -84,14 +84,24 @@ installed workspace.
 
 ## 📋 Kaneo
 
-A project uses either Linear or Kaneo, never both. Set `KANEO_API_KEY` to an API
-key of a bot account that belongs to the workspaces Manfrod should reach
-(`KANEO_URL` defaults to `https://kaneo.alergeek.cloud`). The `/linear-status`
-card then also offers Kaneo, and `/kaneo-status` opens the same card. A person can
-connect only a Kaneo project they can access themselves, matched by e-mail. Tasks
-and comments are written as the bot and say who asked for them. Kaneo allows 100
-requests a minute per key and keeps no "updated at" on tasks, so the weekly
-summary and evening hours read the history of the last 10 tasks in each column.
+Manfrod works in Kaneo as one app with its own identity. Create it in Kaneo under
+*Settings → Workspace → Apps* with the webhook URL `https://<host>/kaneo/webhook`,
+make it public so other workspaces can install it, and set `KANEO_API_KEY` (the app's
+key) and `KANEO_WEBHOOK_SECRET` (its signing secret). `KANEO_URL` defaults to
+`https://kaneo.alergeek.cloud`.
+
+Each project connects its own Kaneo project: `/manfrod connect` in a project channel
+offers the projects of the workspaces that installed the app. A project uses either Linear or Kaneo, never both, and a person can
+connect only a Kaneo project they can access themselves, matched by e-mail.
+
+Manfrod answers in the task when someone mentions it, assigns it a task or comments
+on a task assigned to it. The person must be known on Slack under the same e-mail and
+be in the project's channel, and the run gets that channel's access. When the project
+has a channel shared with a client, that is the one that counts. Only the tools in
+`lib/kaneo/reply-guard.ts` work in such a run.
+
+Kaneo keeps no "updated at" on tasks, so the weekly summary and evening hours read
+the history of the last 10 tasks in each column.
 
 ## 📧 Gmail
 
@@ -124,8 +134,10 @@ In [api.slack.com/apps](https://api.slack.com/apps) → your app:
   `assistant_thread_started`, `app_home_opened`, `app_context_changed`.
 - **Interactivity & Shortcuts**: Request URL `https://<host>/eve/v1/slack`.
   Message shortcut "Wyrzuć Manfroda" with callback ID `kick_manfrod`.
-- **Slash Commands** `/status-manfrod`, `/add-user`, `/linear-status`, `/kaneo-status`: Request
-  URL `https://<host>/eve/v1/slack`.
+- **Slash Commands** `/manfrod`: Request URL `https://<host>/eve/v1/slack`, usage hint
+  `connect | channels | map | add-user | help`, with *Escape channels, users, and links* on. Subcommands: `connect`
+  (the project's Linear or Kaneo), and for admins `channels`, `map` and `add-user`; anything
+  else shows help. The older `/linear-status`, `/status-manfrod` and `/add-user` still work.
 - **Agents & AI Apps**: enabled (adds `assistant:write`, needed for suggested
   prompts, titles and streaming status).
 - **Basic Information → Signing Secret** goes into `SLACK_SIGNING_SECRET`.
