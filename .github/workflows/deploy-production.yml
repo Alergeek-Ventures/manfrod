@@ -20,7 +20,7 @@ defaults:
 
 jobs:
   deploy:
-    runs-on: selenge
+    runs-on: linux-secure-big-x64
     environment: production
 
     steps:
