@@ -10,6 +10,7 @@ import { fromMarkdown } from "../slack/mrkdwn.ts";
 import { addDays, isoWeek, localToday, zonedToUtc } from "../time.ts";
 import { type TrackerActivity, trackerActivity } from "../trackers/activity.ts";
 import { decide } from "./compose.ts";
+import { recentOwnPosts } from "./history.ts";
 import { channelSettings, markSummarized } from "./store.ts";
 import { routineText } from "../routines.ts";
 
@@ -125,6 +126,7 @@ export async function runProjectSummaries(today = localToday()): Promise<number>
         audience: `the project channel <#${channel.channelId}>`,
         guidance: routineText("weekly-project-summary", "Message"),
         context,
+        recentMessages: await recentOwnPosts(channel.channelId),
       });
       if (decision?.send) {
         const text = fromMarkdown(decision.message);

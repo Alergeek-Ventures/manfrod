@@ -5,6 +5,7 @@ import { internalLanguage } from "../agent-settings.ts";
 import { deliverProactive } from "../proactive.ts";
 import { logger } from "../log.ts";
 import { localIsoWithOffset } from "../time.ts";
+import { recentDmMessages } from "./history.ts";
 import { NUDGE_KINDS, recordDelivery, type NudgeKind } from "./store.ts";
 import { routineText } from "../routines.ts";
 
@@ -76,6 +77,7 @@ export interface Brief {
   audience: string;
   guidance: string;
   context: string;
+  recentMessages?: string;
   language?: string;
   userId?: string;
 }
@@ -89,7 +91,7 @@ Readers: ${brief.audience}
 
 <data>
 ${brief.context}
-</data>`;
+</data>${brief.recentMessages ? `\n\n<recent_messages>\n${brief.recentMessages}\n</recent_messages>` : ""}`;
   const result = await generateText([system(`${routineText("proactive-style")}\n\n${DECISION_FORMAT}`), user(text)], {
     purpose: "nudge",
     chain: CHAIN,
@@ -123,6 +125,7 @@ export async function run(nudge: Nudge): Promise<boolean> {
     audience: `a DM to ${nudge.person.name ?? nudge.person.email} (<@${nudge.person.slackId}>)`,
     guidance: nudge.guidance,
     context: nudge.context,
+    recentMessages: await recentDmMessages(nudge.person.slackDmChannelId),
     userId: nudge.person.id,
   });
   if (!decision) {
