@@ -13,3 +13,9 @@ minimumReleaseAgeExclude:
   - eve@0.83.0
   - inngest@4.26.0
   - '@ai-sdk/typesafe-ai@3.0.26'
+overrides:
+  tar@^7.5.22: 8.2.3
+  undici@7.29.0: ^7.30.5
+  undici@8.10.2: ^8.14.1
+  magic-string@^1.4.3: 1.5.3
+  iconv-lite@^0.7.3: 0.7.3
